@@ -1,0 +1,135 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:photocopy_accounts/core/theme.dart';
+import 'package:photocopy_accounts/data/database.dart';
+import 'package:photocopy_accounts/data/models.dart';
+import 'package:photocopy_accounts/data/store.dart';
+import 'package:photocopy_accounts/services/backup_service.dart';
+import 'package:photocopy_accounts/services/settings.dart';
+import 'package:photocopy_accounts/services/sound_service.dart';
+import 'package:photocopy_accounts/ui/screens/add_batch_screen.dart';
+import 'package:photocopy_accounts/ui/screens/home_shell.dart';
+import 'package:photocopy_accounts/ui/screens/notifications_screen.dart';
+import 'package:photocopy_accounts/ui/screens/reports_screen.dart';
+import 'package:photocopy_accounts/ui/screens/settings_screen.dart';
+import 'package:photocopy_accounts/ui/screens/subject_screen.dart';
+import 'package:photocopy_accounts/ui/screens/teacher_screen.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart' hide Batch;
+
+/// Renders every screen at phone size with sample data, to catch layout
+/// overflows and build errors before an APK is made.
+void main() {
+  sqfliteFfiInit();
+  setUpAll(() async {
+    // Real Arabic font so text widths match the phone.
+    final loader = FontLoader(appFont);
+    for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
+      final bytes = File('assets/fonts/IBMPlexSansArabic-$w.ttf').readAsBytesSync();
+      loader.addFont(Future.value(ByteData.view(bytes.buffer)));
+    }
+    await loader.load();
+  });
+  late AppStore store;
+  late AppSettings settings;
+  late int subjectId;
+  late int teacherId;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    settings = await AppSettings.load();
+    store = AppStore(await AppDatabase.open(path: inMemoryDatabasePath, factory: databaseFactoryFfiNoIsolate));
+    await store.load();
+    final t = await store.addTeacher('أ. محمود عبد الحليم', phone: '01000000000');
+    teacherId = t.id!;
+    final s = await store.addSubject(t.id!, 'فيزياء', '3 ثانوي');
+    subjectId = s.id!;
+    final shop = store.shops.first.id!;
+    final now = DateTime.now();
+    final b = await store.addBatch(Batch(
+      subjectId: s.id!, printShopId: shop, kind: BatchKind.base, sheets: 40, copies: 120,
+      sellPrice: 50, costPrice: 35, orderedAt: now.subtract(const Duration(days: 20)),
+    ));
+    await store.setBatchStage(b, BatchStage.delivered, when: now.subtract(const Duration(days: 18)));
+    await store.addBatch(Batch(
+      subjectId: s.id!, printShopId: shop, kind: BatchKind.extra, sheets: 40, copies: 30,
+      sellPrice: 50, costPrice: 35, orderedAt: now.subtract(const Duration(days: 4)), atShopAt: now.subtract(const Duration(days: 4)),
+    ));
+    await store.addPayment(Payment(party: PaymentParty.teacher, subjectId: s.id!, amount: 150000, date: now.subtract(const Duration(days: 10)), note: 'كاش'));
+    await store.addPayment(Payment(party: PaymentParty.shop, subjectId: s.id!, printShopId: shop, amount: 100000, date: now.subtract(const Duration(days: 9))));
+    await store.checkAlerts(now: now, overdueDays: 14, shopLateDays: 3);
+  });
+
+  tearDown(() => store.database.close());
+
+  Future<void> pump(WidgetTester tester, Widget child) async {
+    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: settings),
+        ChangeNotifierProvider.value(value: store),
+        ChangeNotifierProvider(create: (_) => BackupService(store, settings)),
+        Provider(create: (_) => SoundService()..enabled = false),
+      ],
+      child: MaterialApp(
+        theme: buildTheme(),
+        locale: const Locale('ar', 'EG'),
+        supportedLocales: const [Locale('ar', 'EG')],
+        localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
+        home: child,
+      ),
+    ));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('home and every tab render', (tester) async {
+    await pump(tester, const HomeShell());
+    expect(find.text('محتاج متابعة'), findsOneWidget);
+    for (final label in ['المدرسين', 'المطبعة', 'التقارير', 'الرئيسية']) {
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+    // Eye toggle hides money.
+    await tester.tap(find.byTooltip('إخفاء الأرصدة'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('••••'), findsWidgets);
+  });
+
+  testWidgets('teacher and subject screens render with all tabs', (tester) async {
+    await pump(tester, TeacherScreen(teacherId: teacherId));
+    expect(find.text('فيزياء · 3 ثانوي'), findsOneWidget);
+    await pump(tester, SubjectScreen(subjectId: subjectId));
+    expect(find.text('اتسلمت للمدرس'), findsWidgets);
+    await tester.tap(find.text('حركة الفلوس'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('المطبعة'));
+    await tester.pumpAndSettle();
+    expect(find.text('سداد للمطبعة'), findsOneWidget);
+  });
+
+  testWidgets('add batch calculates live', (tester) async {
+    await pump(tester, AddBatchScreen(subjectId: subjectId));
+    // Extra prefilled from the last batch: 40 sheets × 0.50
+    await tester.enterText(find.byType(TextField).at(1), '10');
+    await tester.pumpAndSettle();
+    expect(find.text('200 ج'), findsOneWidget); // 10 copies × 20
+    expect(find.text('60 ج'), findsOneWidget); // profit
+  });
+
+  testWidgets('statement, notifications and settings render', (tester) async {
+    await pump(tester, ReportsScreen(initialTeacherId: teacherId));
+    expect(find.text('المتبقي على المدرس'), findsOneWidget);
+    expect(find.text('1,500 ج.م'), findsWidgets);
+    await pump(tester, const NotificationsScreen());
+    expect(find.text('أوردر متأخر في المطبعة'), findsOneWidget);
+    await pump(tester, const SettingsScreen());
+    expect(find.text('مزامنة Google Drive'), findsOneWidget);
+  });
+}

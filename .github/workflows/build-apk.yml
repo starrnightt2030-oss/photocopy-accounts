@@ -1,0 +1,104 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test calculations
+        run: flutter test
+
+      # Same signing key for every build, so a new APK installs over the old
+      # one and keeps the data. If the two secrets are not set yet, this run
+      # makes a new key and attaches it as a private artifact, so it can be
+      # saved as secrets once (see README).
+      - name: Set up signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p new-key
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/release-key.jks
+            echo "Signing with the saved release key."
+          else
+            KEYSTORE_PASSWORD="$(openssl rand -hex 16)"
+            keytool -genkeypair -keystore android/app/release-key.jks -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" \
+              -alias photocopy -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Photocopy Accounts, C=EG"
+            base64 -w0 android/app/release-key.jks > new-key/ANDROID_KEYSTORE_BASE64.txt
+            printf '%s' "$KEYSTORE_PASSWORD" > new-key/ANDROID_KEYSTORE_PASSWORD.txt
+            echo "::warning::No saved signing key yet. A new key was made for this build and attached as the 'signing-key' artifact. Save both files as repository secrets (see README) so later builds install as updates."
+          fi
+          {
+            echo "storeFile=release-key.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=photocopy"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+          } > android/key.properties
+          keytool -list -v -keystore android/app/release-key.jks -storepass "$KEYSTORE_PASSWORD" | grep -E "SHA1:" | sed 's/^\s*/Signing key /' | tee new-key/SHA1.txt
+
+      - name: Attach new signing key (only when no key is saved yet)
+        if: hashFiles('new-key/ANDROID_KEYSTORE_BASE64.txt') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: signing-key
+          path: new-key/
+          retention-days: 30
+
+      - name: Build APK
+        env:
+          GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
+        run: |
+          flutter build apk --release \
+            --build-number=${{ github.run_number }} \
+            --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID"
+          mkdir -p out
+          cp build/app/outputs/flutter-apk/app-release.apk "out/photocopy-accounts-${{ github.run_number }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photocopy-accounts-apk
+          path: out/*.apk
+
+      - name: Publish release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" out/*.apk \
+            --title "حسابات التصوير - نسخة ${{ github.run_number }}" \
+            --notes "نزّل ملف الـ APK من تحت وثبته على الموبايل. النسخة دي اتعملت من آخر تعديل على main." \
+            --latest

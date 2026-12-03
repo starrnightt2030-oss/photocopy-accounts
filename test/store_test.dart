@@ -1,0 +1,89 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:photocopy_accounts/data/database.dart';
+import 'package:photocopy_accounts/data/models.dart';
+import 'package:photocopy_accounts/data/store.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart' hide Batch;
+
+void main() {
+  sqfliteFfiInit();
+  late AppStore store;
+
+  setUp(() async {
+    final db = await AppDatabase.open(path: inMemoryDatabasePath, factory: databaseFactoryFfiNoIsolate);
+    store = AppStore(db);
+    await store.load();
+  });
+
+  tearDown(() => store.database.close());
+
+  Future<(Subject, int)> setupSubject() async {
+    final t = await store.addTeacher('أ. محمود');
+    final s = await store.addSubject(t.id!, 'فيزياء', '3 ثانوي');
+    return (s, store.shops.first.id!);
+  }
+
+  test('creates a default print shop', () {
+    expect(store.shops, hasLength(1));
+  });
+
+  test('subject auto-closes and reopens with an extra', () async {
+    final (s, shopId) = await setupSubject();
+    final b = await store.addBatch(Batch(
+      subjectId: s.id!, printShopId: shopId, kind: BatchKind.base, sheets: 10, copies: 10,
+      sellPrice: 50, costPrice: 35, orderedAt: DateTime(2026, 11, 1),
+    ));
+    expect(store.summary(s.id!).teacherDue, 5000);
+    await store.setBatchStage(b, BatchStage.delivered);
+    await store.addPayment(Payment(party: PaymentParty.teacher, subjectId: s.id!, amount: 5000, date: DateTime.now()));
+    expect(store.subject(s.id!)!.closed, isFalse, reason: 'shop not paid yet');
+    await store.payShop(shopId, 3500, DateTime.now());
+    expect(store.subject(s.id!)!.closed, isTrue);
+    expect(store.notices.any((n) => n.type == NoticeType.subjectClosed), isTrue);
+
+    await store.addBatch(Batch(
+      subjectId: s.id!, printShopId: shopId, kind: BatchKind.extra, sheets: 10, copies: 5,
+      sellPrice: 50, costPrice: 35, orderedAt: DateTime(2026, 11, 5),
+    ));
+    expect(store.subject(s.id!)!.closed, isFalse);
+    expect(store.summary(s.id!).teacherDue, 2500);
+  });
+
+  test('data survives reload from the database', () async {
+    final (s, shopId) = await setupSubject();
+    await store.addBatch(Batch(
+      subjectId: s.id!, printShopId: shopId, kind: BatchKind.base, sheets: 40, copies: 120,
+      sellPrice: 50, costPrice: 35, orderedAt: DateTime(2026, 11, 1),
+    ));
+    await store.addPayment(Payment(party: PaymentParty.teacher, subjectId: s.id!, amount: 150000, date: DateTime.now()));
+    await store.load();
+    expect(store.summary(s.id!).teacherDue, 90000);
+    expect(store.shopSummary(shopId).due, 168000);
+  });
+
+  test('dashboard totals and overdue alerts', () async {
+    final (s, shopId) = await setupSubject();
+    final now = DateTime(2026, 12, 3);
+    await store.addBatch(Batch(
+      subjectId: s.id!, printShopId: shopId, kind: BatchKind.base, sheets: 40, copies: 100,
+      sellPrice: 50, costPrice: 35, orderedAt: DateTime(2026, 11, 1), deliveredAt: DateTime(2026, 11, 2),
+      atShopAt: DateTime(2026, 11, 1), receivedAt: DateTime(2026, 11, 2),
+    ));
+    await store.addBatch(Batch(
+      subjectId: s.id!, printShopId: shopId, kind: BatchKind.extra, sheets: 40, copies: 10,
+      sellPrice: 50, costPrice: 35, orderedAt: DateTime(2026, 11, 25),
+    ));
+    final d = store.dashboard(now);
+    expect(d.teacherDue, 220000);
+    expect(d.teachersOwing, 1);
+    expect(d.shopDue, 154000);
+    expect(d.monthProfit, 0);
+    expect(d.prevMonthCopies, 110);
+
+    await store.checkAlerts(now: now, overdueDays: 14, shopLateDays: 3);
+    expect(store.notices.where((n) => n.type == NoticeType.overdueTeacher), hasLength(1));
+    expect(store.notices.where((n) => n.type == NoticeType.lateAtShop), hasLength(1));
+    // Running again the same day does not duplicate.
+    await store.checkAlerts(now: now, overdueDays: 14, shopLateDays: 3);
+    expect(store.notices, hasLength(2));
+  });
+}
