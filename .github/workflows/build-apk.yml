@@ -79,8 +79,14 @@ jobs:
 
       - name: Build APK
         env:
-          GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
+          # A repository variable, or a secret with the same name if it was saved there.
+          GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID || secrets.GOOGLE_SERVER_CLIENT_ID }}
         run: |
+          if [ -n "$GOOGLE_SERVER_CLIENT_ID" ]; then
+            echo "Google Drive sync: client ID found."
+          else
+            echo "::warning::GOOGLE_SERVER_CLIENT_ID is empty, Drive sign-in will be off in this build (see README)."
+          fi
           flutter build apk --release \
             --build-number=${{ github.run_number }} \
             --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID"
