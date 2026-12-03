@@ -25,14 +25,14 @@
 
 1. افتح [Google Cloud Console](https://console.cloud.google.com/) واعمل مشروع جديد.
 2. **APIs & Services → Library**: فعّل **Google Drive API**.
-3. **OAuth consent screen**: اختار External، واكتب اسم التطبيق، وضيف إيميلك في Test users.
-4. **Credentials → Create credentials → OAuth client ID**:
+3. **Google Auth Platform**: اختار External، واكتب اسم التطبيق، وضيف إيميلك في Audience → Test users.
+4. **Clients → Create client**:
    - نوع **Android**: الـ Package name هو `com.eldawly.photocopy_accounts`، والـ SHA-1 تلاقيه في سجل خطوة "Set up signing key" في أي بناء (أو في ملف `SHA1.txt` جوه الـ signing-key artifact).
    - نوع **Web application**: انسخ الـ Client ID بتاعه.
 5. في الريبو: **Settings → Secrets and variables → Actions → Variables → New repository variable** باسم `GOOGLE_SERVER_CLIENT_ID` وقيمته الـ Web Client ID.
 6. اعمل بناء جديد (Actions → Build APK → Run workflow) وثبّت النسخة.
 
-من غير الإعداد ده التطبيق شغال عادي، وتقدر تعمل نسخة احتياطية يدوي من الإعدادات (تصدير/استيراد ملف).
+من غير الإعداد ده التطبيق شغال عادي: أندرويد بيحفظ البيانات لوحده على حساب جوجل بتاع الموبايل (لازم Backup by Google One يكون شغال)، وتقدر كمان تعمل نسخة احتياطية يدوي من الإعدادات (تصدير/استيراد ملف). بعد الاسترجاع بالطريقة دي التطبيق هيطلب رقم سري جديد.
 
 ## المميزات
 
