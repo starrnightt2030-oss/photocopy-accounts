@@ -47,15 +47,24 @@ class AuthService {
     }
   }
 
+  static bool _busy = false;
+
+  /// One fingerprint prompt at a time. persistAcrossBackgrounding stays off:
+  /// on many Android phones the prompt itself pauses the app, and with it on
+  /// the plugin shows the prompt again right after a successful touch.
   Future<bool> authenticateBiometric() async {
+    if (_busy) return false;
+    _busy = true;
     try {
       return await _bio.authenticate(
         localizedReason: 'افتح حسابات التصوير',
         biometricOnly: true,
-        persistAcrossBackgrounding: true,
+        sensitiveTransaction: false,
       );
     } on Exception {
       return false;
+    } finally {
+      _busy = false;
     }
   }
 }

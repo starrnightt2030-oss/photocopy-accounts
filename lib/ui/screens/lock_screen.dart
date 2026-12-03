@@ -47,11 +47,15 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
   }
 
   Future<void> _bio() async {
+    if (_unlocked) return;
     if (await _auth.authenticateBiometric()) _unlock();
   }
 
+  bool _unlocked = false;
+
   void _unlock() {
-    if (!mounted) return;
+    if (!mounted || _unlocked) return;
+    _unlocked = true;
     context.read<SoundService>().play(AppSound.unlock);
     widget.onUnlocked();
   }
