@@ -79,6 +79,13 @@ class AppStore extends ChangeNotifier {
     await load();
   }
 
+  /// Erases all data and starts fresh with the default shop.
+  Future<void> resetAll() async {
+    await _db.wipeAll();
+    await load();
+    onDataChanged?.call();
+  }
+
   Future<void> _changed() async {
     _summaryCache.clear();
     notifyListeners();

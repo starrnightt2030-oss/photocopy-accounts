@@ -9,6 +9,8 @@ import 'package:provider/provider.dart';
 import '../../core/format.dart';
 import '../../core/money.dart';
 import '../../core/theme.dart';
+import '../../data/store.dart';
+import '../../services/auth_service.dart';
 import '../../services/backup_service.dart';
 import '../../services/settings.dart';
 import '../widgets/common.dart';
@@ -99,12 +101,89 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 18),
           const _Group('بيانات الكشوفات'),
           const _BusinessCard(),
+          const SizedBox(height: 18),
+          const _Group('تصفير البرنامج'),
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: ListTile(
+              leading: const Icon(Icons.delete_forever_rounded, color: AppColors.red),
+              title: const Text('تصفير البرنامج', style: TextStyle(color: AppColors.red, fontWeight: FontWeight.w600)),
+              subtitle: const Text('يمسح كل المدرسين والمواد والدفعات والفلوس'),
+              onTap: () => _resetApp(context),
+            ),
+          ),
           const SizedBox(height: 24),
           const Center(child: Text('حسابات التصوير · الإصدار 1.0', style: TextStyle(color: AppColors.muted, fontSize: 12))),
         ],
       ),
     );
   }
+}
+
+/// PIN, then a confirmation, then a safety copy, then wipe.
+Future<void> _resetApp(BuildContext context) async {
+  final pin = await showDialog<String>(context: context, builder: (_) => const _PinDialog());
+  if (pin == null || !context.mounted) return;
+  if (!await context.read<AuthService>().checkPin(pin)) {
+    if (context.mounted) showMessage(context, 'الرقم السري غلط');
+    return;
+  }
+  if (!context.mounted) return;
+  final ok = await confirm(
+    context,
+    'تأكيد تصفير البرنامج',
+    'كل البيانات هتتمسح من الموبايل: المدرسين والمواد والدفعات والمدفوعات والإشعارات. الإعدادات والرقم السري هيفضلوا زي ما هما.\n\nهتتحفظ نسخة من البيانات الحالية قبل المسح، وتقدر ترجعها من "استرجاع من Drive".',
+    ok: 'امسح كل حاجة',
+    danger: true,
+  );
+  if (!ok || !context.mounted) return;
+  final backup = context.read<BackupService>();
+  final store = context.read<AppStore>();
+  bool onDrive;
+  try {
+    onDrive = await backup.safetyBackup();
+  } catch (e) {
+    if (context.mounted) showMessage(context, 'معرفتش أحفظ نسخة قبل المسح، فما مسحتش حاجة');
+    return;
+  }
+  await store.resetAll();
+  if (context.mounted) {
+    showMessage(context, onDrive ? 'اتصفّر البرنامج، والنسخة القديمة محفوظة على Drive' : 'اتصفّر البرنامج، والنسخة القديمة محفوظة على الموبايل');
+  }
+}
+
+class _PinDialog extends StatefulWidget {
+  const _PinDialog();
+  @override
+  State<_PinDialog> createState() => _PinDialogState();
+}
+
+class _PinDialogState extends State<_PinDialog> {
+  final _c = TextEditingController();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('اكتب الرقم السري'),
+        content: TextField(
+          controller: _c,
+          autofocus: true,
+          obscureText: true,
+          keyboardType: TextInputType.number,
+          textAlign: TextAlign.center,
+          decoration: const InputDecoration(hintText: '••••'),
+          onSubmitted: (v) => Navigator.pop(context, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, _c.text), child: const Text('متابعة')),
+        ],
+      );
 }
 
 class _Group extends StatelessWidget {
@@ -188,7 +267,21 @@ class _DriveCard extends StatelessWidget {
                 showMessage(context, 'اتربط Drive، جاري رفع أول نسخة');
                 await backup.backupNow(interactive: true);
               } else {
-                showMessage(context, 'الربط ما تمش، جرب تاني');
+                final err = backup.lastError ?? '';
+                if (err.contains('canceled')) {
+                  showMessage(context, 'اتلغى الربط');
+                } else {
+                  await showDialog<void>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                      title: const Text('الربط ما تمش'),
+                      content: SelectableText(
+                        'غالباً إعداد Google Cloud ناقص: اتأكد إن الـ Android client فيه اسم الباكدج والـ SHA-1 الصح، وإن Drive API متفعّل، وإن إيميلك مضاف في Test users.\n\nتفاصيل الخطأ:\n$err',
+                      ),
+                      actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('تمام'))],
+                    ),
+                  );
+                }
               }
             },
             icon: const Icon(Icons.login_rounded),

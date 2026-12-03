@@ -68,6 +68,13 @@ class AppDatabase {
 
   Future<void> close() => db.close();
 
+  /// Deletes every record (used by "تصفير البرنامج").
+  Future<void> wipeAll() => db.transaction((t) async {
+        for (final table in ['payments', 'batches', 'subjects', 'teachers', 'print_shops', 'notices']) {
+          await t.delete(table);
+        }
+      });
+
   // ---- generic helpers -------------------------------------------------
 
   Future<int> _insert(String table, Map<String, Object?> map) {

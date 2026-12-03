@@ -86,4 +86,19 @@ void main() {
     await store.checkAlerts(now: now, overdueDays: 14, shopLateDays: 3);
     expect(store.notices, hasLength(2));
   });
+
+  test('reset erases everything and keeps one default shop', () async {
+    final t = await store.addTeacher('أ. سامي');
+    final s = await store.addSubject(t.id!, 'عربي', '1 ثانوي');
+    await store.addPayment(Payment(party: PaymentParty.teacher, subjectId: s.id!, amount: 5000, date: DateTime(2026, 12, 1)));
+    var synced = 0;
+    store.onDataChanged = () => synced++;
+    await store.resetAll();
+    expect(store.teachers, isEmpty);
+    expect(store.subjects, isEmpty);
+    expect(store.payments, isEmpty);
+    expect(store.notices, isEmpty);
+    expect(store.shops, hasLength(1));
+    expect(synced, 1);
+  });
 }

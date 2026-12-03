@@ -154,6 +154,23 @@ class BackupService extends ChangeNotifier {
     }
   }
 
+  /// Copy taken right before a full reset. Kept on the phone and, when
+  /// connected, on Drive under its own name so the daily copies never replace it.
+  /// Returns true when the Drive copy was saved.
+  Future<bool> safetyBackup() async {
+    final snap = await _snapshot();
+    await _localCopy(snap);
+    if (!settings.driveEnabled) return false;
+    try {
+      final api = await _api();
+      if (api == null) return false;
+      await _upload(api, snap, 'before-reset-${DateFormat('yyyyMMdd-HHmmss').format(DateTime.now())}.db');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<bool> backupNow({bool interactive = false}) async {
     _debounce?.cancel();
     final wasDirty = _dirty;
