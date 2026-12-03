@@ -117,6 +117,9 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
     final keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
     return Scaffold(
       backgroundColor: AppColors.navy,
+      appBar: Navigator.canPop(context)
+          ? AppBar(backgroundColor: AppColors.navy, foregroundColor: Colors.white, elevation: 0, scrolledUnderElevation: 0)
+          : null,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(

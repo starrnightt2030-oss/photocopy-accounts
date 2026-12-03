@@ -156,9 +156,8 @@ class _AddBatchScreenState extends State<AddBatchScreen> {
     final sheets = parseCount(_sheets.text) ?? 0;
     final copies = parseCount(_copies.text) ?? 0;
     final sell = Money.parse(_sell.text) ?? 0;
-    final cost = Money.parse(_cost.text) ?? 0;
-    final copyPrice = sheets * sell, copyCost = sheets * cost;
-    final total = copyPrice * copies, totalCost = copyCost * copies, profit = total - totalCost;
+    final copyPrice = sheets * sell;
+    final total = copyPrice * copies;
     final subjects = _teacherId == null ? <Subject>[] : store.subjectsOf(_teacherId!);
 
     return Scaffold(
@@ -241,11 +240,9 @@ class _AddBatchScreenState extends State<AddBatchScreen> {
             Expanded(child: _Stepper(label: 'عدد النسخ', controller: _copies, onStep: (d) => _step(_copies, d), step: 5)),
           ]),
           const SizedBox(height: 12),
-          Row(children: [
-            Expanded(child: _PriceField(label: 'سعر الورقة للمدرس', controller: _sell)),
-            const SizedBox(width: 10),
-            Expanded(child: _PriceField(label: 'تكلفة الورقة (المطبعة)', controller: _cost)),
-          ]),
+          // The print shop's cost per sheet is not shown here so this screen
+          // can be seen by a teacher. It comes from Settings (or the last batch).
+          _PriceField(label: 'سعر الورقة للمدرس', controller: _sell),
           const SizedBox(height: 12),
           if (store.shops.length > 1)
             DropdownButtonFormField<int>(
@@ -283,29 +280,11 @@ class _AddBatchScreenState extends State<AddBatchScreen> {
               style: const TextStyle(fontFamily: appFont, color: AppColors.onNavyMuted, fontSize: 13),
               child: Column(children: [
                 _CalcRow('سعر النسخة ($sheets ورقة × ${_sell.text.isEmpty ? '0' : _sell.text})', '${Money.format(copyPrice)} ج'),
-                _CalcRow('تكلفة النسخة عليك', '${Money.format(copyCost)} ج'),
                 const Divider(color: Colors.white24, height: 20),
                 Row(children: [
                   Expanded(child: Text('حساب المدرس ($copies نسخة)', style: const TextStyle(color: Colors.white, fontSize: 14))),
                   Text('${Money.format(total)} ج', style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w600)),
                 ]),
-                const SizedBox(height: 6),
-                _CalcRow('حساب المطبعة', '${Money.format(totalCost)} ج'),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(color: AppColors.mint.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
-                  child: Row(children: [
-                    const Expanded(child: Text('مكسبك من الدفعة', style: TextStyle(color: AppColors.mint, fontWeight: FontWeight.w600, fontSize: 14))),
-                    Text('${Money.format(profit)} ج',
-                        style: TextStyle(color: profit >= 0 ? AppColors.mint : const Color(0xFFFFB4A9), fontSize: 20, fontWeight: FontWeight.w700)),
-                  ]),
-                ),
-                if (cost >= sell && sell > 0)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: Text('سعر التكلفة أعلى من أو بيساوي سعر البيع، راجع الأسعار.', style: TextStyle(color: Color(0xFFFFB4A9), fontSize: 12)),
-                  ),
               ]),
             ),
           ),

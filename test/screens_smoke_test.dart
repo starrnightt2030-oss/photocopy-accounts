@@ -14,6 +14,7 @@ import 'package:photocopy_accounts/services/sound_service.dart';
 import 'package:photocopy_accounts/ui/screens/add_batch_screen.dart';
 import 'package:photocopy_accounts/ui/screens/home_shell.dart';
 import 'package:photocopy_accounts/ui/screens/notifications_screen.dart';
+import 'package:photocopy_accounts/ui/screens/profits_screen.dart';
 import 'package:photocopy_accounts/ui/screens/reports_screen.dart';
 import 'package:photocopy_accounts/ui/screens/settings_screen.dart';
 import 'package:photocopy_accounts/ui/screens/subject_screen.dart';
@@ -109,9 +110,9 @@ void main() {
     expect(find.text('اتسلمت للمدرس'), findsWidgets);
     await tester.tap(find.text('حركة الفلوس'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('المطبعة'));
-    await tester.pumpAndSettle();
-    expect(find.text('سداد للمطبعة'), findsOneWidget);
+    // Nothing about cost or profit on the screens a teacher may see.
+    expect(find.textContaining('تكلفة'), findsNothing);
+    expect(find.textContaining('مكسب'), findsNothing);
   });
 
   testWidgets('add batch calculates live', (tester) async {
@@ -120,7 +121,18 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), '10');
     await tester.pumpAndSettle();
     expect(find.text('200 ج'), findsOneWidget); // 10 copies × 20
-    expect(find.text('60 ج'), findsOneWidget); // profit
+    expect(find.textContaining('مكسب'), findsNothing);
+    expect(find.textContaining('تكلفة'), findsNothing);
+  });
+
+  testWidgets('home shows no profit; profits screen shows it per subject', (tester) async {
+    await pump(tester, const HomeShell());
+    expect(find.textContaining('مكسب'), findsNothing);
+    await pump(tester, const ProfitsScreen());
+    expect(find.text('المكسب الكلي'), findsOneWidget);
+    // 120 copies × 40 × (0.50 − 0.35) = 720 ; extra 30 copies = 180
+    expect(find.text('900 ج.م'), findsWidgets);
+    expect(find.text('فيزياء · 3 ثانوي'), findsWidgets);
   });
 
   testWidgets('statement, notifications and settings render', (tester) async {

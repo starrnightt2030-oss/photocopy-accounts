@@ -103,7 +103,7 @@ class _PrintShopScreenState extends State<PrintShopScreen> {
                   ),
                   const SizedBox(height: 12),
                   Row(children: [
-                    _Mini('تكلفة الشهر', moneyOrHidden(context, monthCost, currency: false)),
+                    _Mini('حساب الشهر', moneyOrHidden(context, monthCost, currency: false)),
                     const SizedBox(width: 8),
                     _Mini('اتدفع كله', moneyOrHidden(context, sum.paid, currency: false)),
                     const SizedBox(width: 8),
@@ -203,7 +203,7 @@ class _PendingCard extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${s?.title ?? ''} · ${store.batchLabel(batch)} · ${batch.copies} نسخة', style: const TextStyle(fontWeight: FontWeight.w600)),
-              Text('${batch.sheets} ورقة · تكلفة ${moneyOrHidden(context, batch.cost)} · ${days == 0 ? 'من النهارده' : 'من $days يوم'}',
+              Text('${batch.sheets} ورقة · ${moneyOrHidden(context, batch.cost)} · ${days == 0 ? 'من النهارده' : 'من $days يوم'}',
                   style: const TextStyle(fontSize: 12, color: AppColors.muted)),
             ]),
           ),

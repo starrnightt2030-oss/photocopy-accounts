@@ -16,6 +16,7 @@ import '../../services/settings.dart';
 import '../widgets/common.dart';
 import 'forms.dart';
 import 'lock_screen.dart';
+import 'profits_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -29,6 +30,18 @@ class SettingsScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(18, 4, 18, 32),
         children: [
           const _DriveCard(),
+          const SizedBox(height: 18),
+          const _Group('المكاسب'),
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: ListTile(
+              leading: const Icon(Icons.savings_outlined, color: AppColors.green),
+              title: const Text('المكاسب', style: TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: const Text('مكسب كل مادة والمكسب الكلي، بالرقم السري أو البصمة'),
+              trailing: const Icon(Icons.lock_outline_rounded, size: 20, color: AppColors.muted),
+              onTap: () => openProfits(context),
+            ),
+          ),
           const SizedBox(height: 18),
           const _Group('الأمان'),
           AppCard(
@@ -65,7 +78,7 @@ class SettingsScreen extends StatelessWidget {
             ]),
           ),
           const SizedBox(height: 18),
-          const _Group('الأسعار الافتراضية للورقة'),
+          const _Group('أسعار الورقة (البيع والتكلفة)'),
           const _PricesCard(),
           const SizedBox(height: 18),
           const _Group('التنبيهات والأصوات'),

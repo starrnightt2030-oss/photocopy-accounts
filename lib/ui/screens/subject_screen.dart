@@ -13,10 +13,11 @@ import 'add_batch_screen.dart';
 import 'forms.dart';
 import 'reports_screen.dart';
 
-enum _Tab { batches, money, shop }
+enum _Tab { batches, money }
 
-/// One subject of one teacher: its batches (original + extras), the teacher's
-/// money and the print shop's account, each with a running balance.
+/// One subject of one teacher: its batches (original + extras) and the
+/// teacher's money with a running balance. Costs and profit are kept out of
+/// this screen so it can be shown to the teacher; they live in المكاسب.
 class SubjectScreen extends StatefulWidget {
   final int subjectId;
   const SubjectScreen({super.key, required this.subjectId});
@@ -87,13 +88,7 @@ class _SubjectScreenState extends State<SubjectScreen> {
               _Box(sum.teacherDue < 0 ? 'ليه رصيد' : 'الباقي عليه', sum.teacherDue.abs(), highlight: true),
             ]),
             const SizedBox(height: 10),
-            Row(children: [
-              Expanded(
-                child: Text('${sum.copies} نسخة · تكلفة المطبعة ${moneyOrHidden(context, sum.cost, currency: false)}',
-                    style: const TextStyle(color: AppColors.onNavyMuted, fontSize: 12)),
-              ),
-              MoneyText(sum.profit, prefix: 'مكسبك ', style: const TextStyle(color: AppColors.mint, fontSize: 12.5, fontWeight: FontWeight.w700)),
-            ]),
+            Text('${sum.copies} نسخة في ${plural(sum.batchCount, 'دفعة', 'دفعات')}', style: const TextStyle(color: AppColors.onNavyMuted, fontSize: 12)),
           ]),
         ),
         Padding(
@@ -101,14 +96,13 @@ class _SubjectScreenState extends State<SubjectScreen> {
           child: PillSegments<_Tab>(
             value: _tab,
             onChanged: (v) => setState(() => _tab = v),
-            options: const [(_Tab.batches, 'الدفعات'), (_Tab.money, 'حركة الفلوس'), (_Tab.shop, 'المطبعة')],
+            options: const [(_Tab.batches, 'الدفعات'), (_Tab.money, 'حركة الفلوس')],
           ),
         ),
         Expanded(
           child: switch (_tab) {
             _Tab.batches => _BatchesTab(subject: s, batches: batches),
             _Tab.money => _LedgerTab(subject: s, party: PaymentParty.teacher),
-            _Tab.shop => _ShopTab(subject: s),
           },
         ),
       ]),
@@ -117,18 +111,11 @@ class _SubjectScreenState extends State<SubjectScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 18),
         child: SizedBox(
           width: double.infinity,
-          child: _tab == _Tab.shop
-              ? FilledButton.icon(
-                  style: FilledButton.styleFrom(backgroundColor: AppColors.teal, foregroundColor: AppColors.navyInk),
-                  onPressed: () => showPaymentSheet(context, subject: s, party: PaymentParty.shop),
-                  icon: const Icon(Icons.payments_outlined),
-                  label: const Text('سداد للمطبعة'),
-                )
-              : FilledButton.icon(
-                  onPressed: () => showPaymentSheet(context, subject: s, party: PaymentParty.teacher),
-                  icon: const Icon(Icons.account_balance_wallet_outlined),
-                  label: const Text('تسجيل فلوس من المدرس'),
-                ),
+          child: FilledButton.icon(
+            onPressed: () => showPaymentSheet(context, subject: s, party: PaymentParty.teacher),
+            icon: const Icon(Icons.account_balance_wallet_outlined),
+            label: const Text('تسجيل فلوس من المدرس'),
+          ),
         ),
       ),
     );
@@ -209,11 +196,10 @@ class BatchCard extends StatelessWidget {
               const SizedBox(height: 2),
               Text('${b.copies} نسخة × ${Money.format(b.copyPrice)} ج = ${moneyOrHidden(context, b.total)}',
                   style: const TextStyle(fontSize: 12.5, color: AppColors.muted)),
-              Text('${b.sheets} ورقة ${b.doubleSided ? 'وشين' : 'وش واحد'} · بيع ${Money.price(b.sellPrice)} · تكلفة ${Money.price(b.costPrice)} · ${store.shop(b.printShopId)?.name ?? ''}',
+              Text('${b.sheets} ورقة ${b.doubleSided ? 'وشين' : 'وش واحد'} · ${Money.price(b.sellPrice)} ج للورقة',
                   style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
             ]),
           ),
-          MoneyText(b.profit, prefix: '+', currency: false, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.green)),
         ]),
         const SizedBox(height: 12),
         StageBar(batch: b, dateLabel: shortDate),
@@ -279,8 +265,7 @@ class BatchCard extends StatelessWidget {
 class _LedgerTab extends StatelessWidget {
   final Subject subject;
   final PaymentParty party;
-  final bool embedded;
-  const _LedgerTab({required this.subject, required this.party, this.embedded = false});
+  const _LedgerTab({required this.subject, required this.party});
 
   @override
   Widget build(BuildContext context) {
@@ -292,9 +277,7 @@ class _LedgerTab extends StatelessWidget {
       return const EmptyState(icon: Icons.receipt_long_outlined, title: 'مفيش حركة لسه');
     }
     return ListView.separated(
-      shrinkWrap: embedded,
-      physics: embedded ? const NeverScrollableScrollPhysics() : null,
-      padding: embedded ? EdgeInsets.zero : const EdgeInsets.fromLTRB(18, 10, 18, 110),
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 110),
       itemCount: lines.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (_, i) {
@@ -328,40 +311,6 @@ class _LedgerTab extends StatelessWidget {
           ]),
         );
       },
-    );
-  }
-}
-
-class _ShopTab extends StatelessWidget {
-  final Subject subject;
-  const _ShopTab({required this.subject});
-
-  @override
-  Widget build(BuildContext context) {
-    final store = context.watch<AppStore>();
-    final sum = store.summary(subject.id!);
-    final shopNames = store.batchesOf(subject.id!).map((b) => store.shop(b.printShopId)?.name).whereType<String>().toSet().join('، ');
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 110),
-      children: [
-        AppCard(
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(shopNames.isEmpty ? 'المطبعة' : shopNames, style: const TextStyle(color: AppColors.muted)),
-            const SizedBox(height: 6),
-            KVRow('تكلفة ${sum.copies} نسخة', MoneyText(sum.cost)),
-            KVRow('اتدفع للمطبعة', MoneyText(sum.shopPaid)),
-            const Divider(),
-            KVRow(sum.shopDue < 0 ? 'دافع زيادة للمطبعة' : 'باقي للمطبعة',
-                MoneyText(sum.shopDue.abs(), style: TextStyle(color: sum.shopDue > 0 ? AppColors.red : AppColors.green, fontWeight: FontWeight.w700)),
-                bold: true),
-          ]),
-        ),
-        const SizedBox(height: 14),
-        const SectionTitle('حركة حساب المطبعة'),
-        const SizedBox(height: 6),
-        _LedgerTab(subject: subject, party: PaymentParty.shop, embedded: true),
-      ],
     );
   }
 }
