@@ -48,6 +48,12 @@ class AuthService {
   }
 
   static bool _busy = false;
+  static DateTime? _lastPrompt;
+
+  /// True while the fingerprint prompt is open or just closed. The prompt
+  /// pauses the app on many phones, and that pause must not count as
+  /// "the user left the app".
+  static bool get promptActive => _busy || (_lastPrompt != null && DateTime.now().difference(_lastPrompt!) < const Duration(seconds: 5));
 
   /// One fingerprint prompt at a time. persistAcrossBackgrounding stays off:
   /// on many Android phones the prompt itself pauses the app, and with it on
@@ -65,6 +71,7 @@ class AuthService {
       return false;
     } finally {
       _busy = false;
+      _lastPrompt = DateTime.now();
     }
   }
 }

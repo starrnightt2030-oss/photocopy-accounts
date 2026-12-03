@@ -55,7 +55,7 @@ class _TeachersScreenState extends State<TeachersScreen> {
                 onPressed: () async {
                   final t = await showTeacherForm(context);
                   if (t != null && context.mounted) {
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => TeacherScreen(teacherId: t.id!)));
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => TeacherScreen(teacherId: t.id!, askForSubjects: true)));
                   }
                 },
                 icon: const Icon(Icons.add),
@@ -88,7 +88,13 @@ class _TeachersScreenState extends State<TeachersScreen> {
                   title: 'لسه مفيش مدرسين',
                   body: 'ضيف أول مدرس، وبعدين ضيف له المادة وأول دفعة تصوير.',
                   action: FilledButton(
-                      style: FilledButton.styleFrom(minimumSize: const Size(180, 48)), onPressed: () => showTeacherForm(context), child: const Text('إضافة مدرس')),
+                      style: FilledButton.styleFrom(minimumSize: const Size(180, 48)), onPressed: () async {
+                        final t = await showTeacherForm(context);
+                        if (t != null && context.mounted) {
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => TeacherScreen(teacherId: t.id!, askForSubjects: true)));
+                        }
+                      },
+                      child: const Text('إضافة مدرس')),
                 )
               : list.isEmpty
                   ? const EmptyState(icon: Icons.search_off, title: 'مفيش نتايج')

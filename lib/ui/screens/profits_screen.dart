@@ -9,6 +9,7 @@ import '../../data/models.dart';
 import '../../data/store.dart';
 import '../../services/settings.dart';
 import '../widgets/common.dart';
+import 'forms.dart';
 import 'lock_screen.dart';
 
 /// Opens المكاسب after the PIN or fingerprint, so profit and costs stay
@@ -35,10 +36,12 @@ class ProfitsScreen extends StatelessWidget {
       for (final s in store.subjects)
         if (store.summary(s.id!).batchCount > 0) (s, store.summary(s.id!)),
     ]..sort((a, b) => b.$2.profit.compareTo(a.$2.profit));
-    final totalProfit = rows.fold(0, (a, r) => a + r.$2.profit);
     final totalBilled = rows.fold(0, (a, r) => a + r.$2.billed);
     final totalCost = rows.fold(0, (a, r) => a + r.$2.cost);
-    final monthProfit = store.dashboard(now).monthProfit;
+    final totalExpenses = store.expensesTotal();
+    final totalProfit = totalBilled - totalCost - totalExpenses;
+    final monthProfit = store.netProfit(month: now);
+    final expenses = store.expenses.reversed.toList();
 
     return Scaffold(
       body: ListView(
@@ -55,7 +58,7 @@ class ProfitsScreen extends StatelessWidget {
               Padding(
                 padding: const EdgeInsetsDirectional.only(start: 8),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('المكسب الكلي', style: TextStyle(color: AppColors.onNavyMuted, fontSize: 13)),
+                  const Text('صافي المكسب الكلي', style: TextStyle(color: AppColors.onNavyMuted, fontSize: 13)),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: AlignmentDirectional.centerStart,
@@ -76,15 +79,37 @@ class ProfitsScreen extends StatelessWidget {
               AppCard(
                 child: Column(children: [
                   KVRow('حساب المدرسين', MoneyText(totalBilled)),
-                  KVRow('تكلفة المطبعة', MoneyText(totalCost)),
+                  KVRow('تكلفة المطبعة', MoneyText(totalCost, prefix: '− ')),
+                  KVRow('مصاريف النقل', MoneyText(totalExpenses, prefix: '− ')),
                   const Divider(),
-                  KVRow('المكسب', MoneyText(totalProfit, style: const TextStyle(color: AppColors.green)), bold: true),
+                  KVRow('صافي المكسب', MoneyText(totalProfit, style: TextStyle(color: totalProfit >= 0 ? AppColors.green : AppColors.red)), bold: true),
                 ]),
               ),
               const SizedBox(height: 18),
               ProfitBars(data: store.profitLastMonths(now)),
               const SizedBox(height: 18),
               ProfitDonut(data: store.profitBySubject(now), month: now),
+              const SizedBox(height: 18),
+              SectionTitle('مصاريف النقل',
+                  trailing: TextButton.icon(onPressed: () => showExpenseForm(context), icon: const Icon(Icons.add), label: const Text('إضافة'))),
+              const SizedBox(height: 6),
+              if (expenses.isEmpty)
+                const AppCard(child: Text('مفيش مصاريف نقل متسجلة. أي مصروف تضيفه بيتخصم من مكسبك.', style: TextStyle(color: AppColors.muted)))
+              else
+                AppCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Column(children: [
+                    for (final e in expenses.take(30))
+                      ListTile(
+                        dense: true,
+                        onTap: () => showExpenseForm(context, editing: e),
+                        leading: const Icon(Icons.local_taxi_outlined, color: AppColors.orangeInk),
+                        title: Text(e.note.isEmpty ? 'مصاريف نقل' : e.note, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        subtitle: Text([shortDate(e.date), if (e.subjectId != null) store.subject(e.subjectId!)?.title ?? ''].join(' · ')),
+                        trailing: MoneyText(e.amount, prefix: '− ', style: const TextStyle(color: AppColors.red, fontWeight: FontWeight.w700)),
+                      ),
+                  ]),
+                ),
               const SizedBox(height: 18),
               const SectionTitle('مكسب كل مادة'),
               const SizedBox(height: 6),
@@ -102,14 +127,19 @@ class ProfitsScreen extends StatelessWidget {
                             Text(store.teacher(s.teacherId)?.name ?? '', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
                             const SizedBox(height: 4),
                             Text(
-                              '${sum.copies} نسخة · حساب ${moneyOrHidden(context, sum.billed, currency: false)} · تكلفة ${moneyOrHidden(context, sum.cost, currency: false)}',
+                              [
+                                '${sum.copies} نسخة',
+                                'حساب ${moneyOrHidden(context, sum.billed, currency: false)}',
+                                'تكلفة ${moneyOrHidden(context, sum.cost, currency: false)}',
+                                if (store.expensesOf(s.id!) > 0) 'نقل ${moneyOrHidden(context, store.expensesOf(s.id!), currency: false)}',
+                              ].join(' · '),
                               style: const TextStyle(fontSize: 11.5, color: AppColors.inkSoft),
                             ),
                           ]),
                         ),
                         const SizedBox(width: 8),
-                        MoneyText(sum.profit,
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: sum.profit >= 0 ? AppColors.green : AppColors.red)),
+                        MoneyText(sum.profit - store.expensesOf(s.id!),
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: sum.profit - store.expensesOf(s.id!) >= 0 ? AppColors.green : AppColors.red)),
                       ]),
                     ),
                   ),

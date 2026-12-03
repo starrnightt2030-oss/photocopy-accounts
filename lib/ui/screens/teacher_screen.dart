@@ -10,9 +10,36 @@ import 'reports_screen.dart';
 import 'subject_screen.dart';
 
 /// One teacher: their subjects with balances.
-class TeacherScreen extends StatelessWidget {
+class TeacherScreen extends StatefulWidget {
   final int teacherId;
-  const TeacherScreen({super.key, required this.teacherId});
+
+  /// Right after adding a new teacher: ask for their subjects straight away.
+  final bool askForSubjects;
+  const TeacherScreen({super.key, required this.teacherId, this.askForSubjects = false});
+
+  @override
+  State<TeacherScreen> createState() => _TeacherScreenState();
+}
+
+class _TeacherScreenState extends State<TeacherScreen> {
+  int get teacherId => widget.teacherId;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.askForSubjects) WidgetsBinding.instance.addPostFrameCallback((_) => _addSubjects());
+  }
+
+  /// Adds a subject, then offers to add another one, until the user says no.
+  Future<void> _addSubjects() async {
+    while (true) {
+      if (!mounted) return;
+      final s = await showSubjectForm(context, teacherId: teacherId);
+      if (s == null || !mounted) return;
+      final more = await confirm(context, 'اتضافت المادة', 'تضيف مادة تانية للمدرس ده؟', ok: 'مادة تانية');
+      if (!more) return;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -76,12 +103,7 @@ class TeacherScreen extends StatelessWidget {
             children: [
               SectionTitle('المواد',
                   trailing: TextButton.icon(
-                    onPressed: () async {
-                      final s = await showSubjectForm(context, teacherId: teacherId);
-                      if (s != null && context.mounted) {
-                        Navigator.push(context, MaterialPageRoute(builder: (_) => SubjectScreen(subjectId: s.id!)));
-                      }
-                    },
+                    onPressed: _addSubjects,
                     icon: const Icon(Icons.add),
                     label: const Text('مادة جديدة'),
                   )),

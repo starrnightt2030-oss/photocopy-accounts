@@ -13,6 +13,7 @@ import 'package:photocopy_accounts/services/backup_service.dart';
 import 'package:photocopy_accounts/services/settings.dart';
 import 'package:photocopy_accounts/services/sound_service.dart';
 import 'package:photocopy_accounts/ui/screens/add_batch_screen.dart';
+import 'package:photocopy_accounts/ui/screens/forms.dart';
 import 'package:photocopy_accounts/ui/screens/home_shell.dart';
 import 'package:photocopy_accounts/ui/screens/lock_screen.dart';
 import 'package:photocopy_accounts/ui/screens/notifications_screen.dart';
@@ -140,7 +141,7 @@ void main() {
   testWidgets('print shop tab shows the account and its history', (tester) async {
     await pump(tester, const PrintShopScreen());
     expect(find.text('عليك للمطبعة'), findsOneWidget);
-    expect(find.text('حركة الحساب'), findsOneWidget);
+    expect(find.text('حساب كل مدرس'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('−1,000'), 200, scrollable: find.byType(Scrollable).last);
     expect(find.text('−1,000'), findsOneWidget); // the shop payment in the history
   });
@@ -149,10 +150,28 @@ void main() {
     await pump(tester, const HomeShell());
     expect(find.textContaining('مكسب'), findsNothing);
     await pump(tester, const ProfitsScreen());
-    expect(find.text('المكسب الكلي'), findsOneWidget);
+    expect(find.text('صافي المكسب الكلي'), findsOneWidget);
     // 120 copies × 40 × (0.50 − 0.35) = 720 ; extra 30 copies = 180
     expect(find.text('900 ج.م'), findsWidgets);
     expect(find.text('فيزياء · 3 ثانوي'), findsWidgets);
+  });
+
+  testWidgets('print shop report per teacher shows status and copies', (tester) async {
+    await pump(tester, ReportsScreen(initialShopId: store.shops.first.id, initialShopTeacherId: teacherId));
+    expect(find.text('كشف حساب المطبعة'), findsOneWidget);
+    expect(find.textContaining('لسه في المطبعة'), findsWidgets);
+    expect(find.text('150'), findsWidgets); // copies printed
+    expect(find.text('1,000 ج.م'), findsWidgets); // paid to the shop
+  });
+
+  testWidgets('new subject offers secondary grades only', (tester) async {
+    await pump(tester, Builder(builder: (c) => Scaffold(body: Center(child: TextButton(onPressed: () => showSubjectForm(c, teacherId: teacherId), child: const Text('go'))))));
+    await tester.tap(find.text('go'));
+    await tester.pumpAndSettle();
+    for (final g in ['الأول الثانوي', 'الثاني الثانوي', 'الثالث الثانوي']) {
+      expect(find.text(g), findsOneWidget);
+    }
+    expect(find.textContaining('إعدادي'), findsNothing);
   });
 
   testWidgets('statement, notifications and settings render', (tester) async {

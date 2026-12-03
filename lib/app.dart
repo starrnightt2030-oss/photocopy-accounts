@@ -62,7 +62,7 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final settings = context.read<AppSettings>();
     if (state == AppLifecycleState.paused) {
-      _pausedAt = DateTime.now();
+      _pausedAt = AuthService.promptActive ? null : DateTime.now();
       context.read<BackupService>().flush();
     } else if (state == AppLifecycleState.resumed) {
       final away = _pausedAt == null ? Duration.zero : DateTime.now().difference(_pausedAt!);

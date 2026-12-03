@@ -16,7 +16,11 @@ class StatementRow {
   final String detail;
   final int copies;
   final int amount;
-  const StatementRow(this.title, this.detail, this.copies, this.amount);
+  final BatchStage stage;
+
+  /// Where the batch is now, with the date: "اتسلمت للمدرس 3 ديسمبر".
+  final String status;
+  const StatementRow(this.title, this.detail, this.copies, this.amount, {this.stage = BatchStage.delivered, this.status = ''});
 }
 
 class StatementPayment {
@@ -25,6 +29,17 @@ class StatementPayment {
   final String note;
   final String subject;
   const StatementPayment(this.date, this.amount, this.note, this.subject);
+}
+
+/// One line of a breakdown: per subject, or per teacher in a print shop report.
+class StatementGroup {
+  final String title;
+  final String subtitle;
+  final int copies;
+  final int total;
+  final int paid;
+  const StatementGroup(this.title, this.subtitle, this.copies, this.total, this.paid);
+  int get remaining => total - paid;
 }
 
 /// Everything a statement (كشف حساب) shows, for a teacher or a print shop.
@@ -40,6 +55,15 @@ class Statement {
   final String businessPhone;
   final String logoPath;
 
+  /// Per subject (when there is more than one).
+  final List<StatementGroup> bySubject;
+
+  /// Per teacher, in a print shop report that covers more than one teacher.
+  final List<StatementGroup> byTeacher;
+
+  /// Shop report limited to one teacher: their name.
+  final String teacherName;
+
   const Statement({
     required this.forShop,
     required this.partyName,
@@ -51,21 +75,40 @@ class Statement {
     required this.businessName,
     required this.businessPhone,
     required this.logoPath,
+    this.bySubject = const [],
+    this.byTeacher = const [],
+    this.teacherName = '',
   });
 
   int get total => rows.fold(0, (a, r) => a + r.amount);
   int get paid => payments.fold(0, (a, p) => a + p.amount);
   int get remaining => total - paid;
   int get copies => rows.fold(0, (a, r) => a + r.copies);
+
+  int _copiesWhere(bool Function(BatchStage) f) => rows.where((r) => f(r.stage)).fold(0, (a, r) => a + r.copies);
+
+  /// Still being printed (ordered or at the shop).
+  int get copiesAtShop => _copiesWhere((s) => s.index < BatchStage.received.index);
+
+  /// Received from the shop (including those already delivered).
+  int get copiesReceived => _copiesWhere((s) => s.index >= BatchStage.received.index);
+
+  /// Delivered to the teacher.
+  int get copiesDelivered => _copiesWhere((s) => s == BatchStage.delivered);
+
   String get remainingLabel => forShop
       ? (remaining < 0 ? 'دافع زيادة للمطبعة' : 'المتبقي للمطبعة')
       : (remaining < 0 ? 'رصيد للمدرس' : 'المتبقي على المدرس');
-  String get scope => subjectTitles.length == 1 ? subjectTitles.first : '${subjectTitles.length} مواد';
+  String get scope {
+    final subjects = subjectTitles.length == 1 ? subjectTitles.first : '${subjectTitles.length} مواد';
+    return teacherName.isEmpty ? subjects : '$teacherName · $subjects';
+  }
 
   String get whatsappText {
     final b = StringBuffer()
       ..writeln('كشف حساب ${forShop ? '' : 'أ/ '}$partyName'.replaceAll('أ/ أ.', 'أ.'))
-      ..writeln(subjectTitles.join('، '))
+      ..writeln(teacherName.isEmpty ? subjectTitles.join('، ') : '$teacherName: ${subjectTitles.join('، ')}')
+      ..writeln('النسخ: $copies (اتسلم $copiesReceived، لسه في المطبعة $copiesAtShop)')
       ..writeln('الإجمالي: ${Money.format(total)} ج.م')
       ..writeln('المدفوع: ${Money.format(paid)} ج.م')
       ..writeln('$remainingLabel: ${Money.format(remaining.abs())} ج.م');
@@ -73,32 +116,67 @@ class Statement {
     return b.toString();
   }
 
+  static String _status(Batch b, bool forShop) {
+    final s = b.stage;
+    final d = b.dateOf(s);
+    final label = switch (s) {
+      BatchStage.ordered => 'اتطلبت',
+      BatchStage.atShop => 'لسه في المطبعة',
+      BatchStage.received => forShop ? 'استلمتها' : 'جاهزة للتسليم',
+      BatchStage.delivered => forShop ? 'استلمتها واتسلمت' : 'اتسلمت',
+    };
+    return d == null ? label : '$label ${shortDate(d)}';
+  }
+
+  /// [teacherId] limits a print shop report to one teacher's subjects.
   static Statement build({
     required AppStore store,
     required AppSettings settings,
     required bool forShop,
     required int partyId,
     required Set<int> subjectIds,
+    int? teacherId,
   }) {
-    final subjects = store.subjects.where((s) => subjectIds.contains(s.id)).toList()..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final subjects = store.subjects
+        .where((s) => subjectIds.contains(s.id) && (teacherId == null || s.teacherId == teacherId))
+        .toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     final rows = <StatementRow>[];
     final payments = <StatementPayment>[];
+    final bySubject = <StatementGroup>[];
+    final teacherTotals = <int, ({int copies, int total, int paid, int subjects})>{};
     for (final s in subjects) {
       final batches = store.batchesOf(s.id!).where((b) => !forShop || b.printShopId == partyId).toList()
         ..sort((a, b) => a.orderedAt.compareTo(b.orderedAt));
+      var sCopies = 0, sTotal = 0, sPaid = 0;
       for (final b in batches) {
         final unit = forShop ? b.costPrice : b.sellPrice;
+        final amount = forShop ? b.cost : b.total;
         rows.add(StatementRow(
           '${s.title} · ${store.batchLabel(b)}',
-          '${b.sheets} ورقة × ${Money.price(unit)} = ${Money.format(b.sheets * unit)} ج للنسخة · ${shortDate(b.orderedAt)}',
+          '${b.sheets} ورقة × ${Money.price(unit)} = ${Money.format(b.sheets * unit)} ج للنسخة · اتطلبت ${shortDate(b.orderedAt)}',
           b.copies,
-          forShop ? b.cost : b.total,
+          amount,
+          stage: b.stage,
+          status: _status(b, forShop),
         ));
+        sCopies += b.copies;
+        sTotal += amount;
       }
       for (final p in store.paymentsOf(s.id!, forShop ? PaymentParty.shop : PaymentParty.teacher)) {
         if (forShop && p.printShopId != partyId) continue;
         payments.add(StatementPayment(p.date, p.amount, p.note, s.title));
+        sPaid += p.amount;
       }
+      final teacher = store.teacher(s.teacherId);
+      bySubject.add(StatementGroup(s.title, forShop ? teacher?.name ?? '' : '', sCopies, sTotal, sPaid));
+      final t = teacherTotals[s.teacherId];
+      teacherTotals[s.teacherId] = (
+        copies: (t?.copies ?? 0) + sCopies,
+        total: (t?.total ?? 0) + sTotal,
+        paid: (t?.paid ?? 0) + sPaid,
+        subjects: (t?.subjects ?? 0) + 1,
+      );
     }
     payments.sort((a, b) => a.date.compareTo(b.date));
     final teacher = forShop ? null : store.teacher(partyId);
@@ -114,6 +192,15 @@ class Statement {
       businessName: settings.businessName,
       businessPhone: settings.businessPhone,
       logoPath: settings.logoPath,
+      bySubject: bySubject.length > 1 ? bySubject : const [],
+      byTeacher: forShop && teacherTotals.length > 1
+          ? [
+              for (final e in teacherTotals.entries)
+                StatementGroup(store.teacher(e.key)?.name ?? '', '${e.value.subjects} ${e.value.subjects == 1 ? 'مادة' : 'مواد'}', e.value.copies,
+                    e.value.total, e.value.paid),
+            ]
+          : const [],
+      teacherName: forShop && teacherId != null ? store.teacher(teacherId)?.name ?? '' : '',
     );
   }
 }
@@ -131,13 +218,63 @@ class StatementPdf {
     const teal = PdfColor.fromInt(0xFF3BB8B2);
     const muted = PdfColor.fromInt(0xFF5A6680);
     const ground = PdfColor.fromInt(0xFFE8EEF5);
+    const green = PdfColor.fromInt(0xFF1E9E6A);
+    const orange = PdfColor.fromInt(0xFFB4570F);
 
-    final doc = pw.Document(theme: pw.ThemeData.withFont(base: regular, bold: bold));
     pw.Widget cell(String t, {bool b = false, pw.TextAlign align = pw.TextAlign.right, PdfColor? color}) => pw.Padding(
           padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 5),
           child: pw.Text(t, textAlign: align, style: pw.TextStyle(fontSize: 10, fontWeight: b ? pw.FontWeight.bold : null, color: color)),
         );
 
+    pw.Widget groupTable(String title, List<StatementGroup> groups) {
+      final copies = groups.fold(0, (a, g) => a + g.copies);
+      final total = groups.fold(0, (a, g) => a + g.total);
+      final paid = groups.fold(0, (a, g) => a + g.paid);
+      pw.TableRow line(String a, String b, int c, int t, int p, {bool bold = false}) => pw.TableRow(
+            decoration: bold ? const pw.BoxDecoration(color: ground) : null,
+            children: [
+              pw.Padding(
+                padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  pw.Text(a, style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                  if (b.isNotEmpty) pw.Text(b, style: const pw.TextStyle(fontSize: 8, color: muted)),
+                ]),
+              ),
+              cell('$c', align: pw.TextAlign.center, b: bold),
+              cell(Money.format(t), align: pw.TextAlign.left, b: bold),
+              cell(Money.format(p), align: pw.TextAlign.left, b: bold, color: green),
+              cell(Money.format(t - p), align: pw.TextAlign.left, b: true),
+            ],
+          );
+      return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        pw.SizedBox(height: 14),
+        pw.Text(title, style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+        pw.SizedBox(height: 4),
+        pw.Table(
+          border: const pw.TableBorder(horizontalInside: pw.BorderSide(color: ground)),
+          columnWidths: {
+            0: const pw.FlexColumnWidth(3.4),
+            1: const pw.FlexColumnWidth(0.9),
+            2: const pw.FlexColumnWidth(1.4),
+            3: const pw.FlexColumnWidth(1.4),
+            4: const pw.FlexColumnWidth(1.4),
+          },
+          children: [
+            pw.TableRow(decoration: const pw.BoxDecoration(color: ground), children: [
+              cell('البند', b: true),
+              cell('نسخ', b: true, align: pw.TextAlign.center),
+              cell('الحساب', b: true, align: pw.TextAlign.left),
+              cell('اتدفع', b: true, align: pw.TextAlign.left),
+              cell('الباقي', b: true, align: pw.TextAlign.left),
+            ]),
+            for (final g in groups) line(g.title, g.subtitle, g.copies, g.total, g.paid),
+            line('الإجمالي', '', copies, total, paid, bold: true),
+          ],
+        ),
+      ]);
+    }
+
+    final doc = pw.Document(theme: pw.ThemeData.withFont(base: regular, bold: bold));
     doc.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
       textDirection: pw.TextDirection.rtl,
@@ -186,6 +323,13 @@ class StatementPdf {
                   child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
                     pw.Text(r.title, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                     pw.Text(r.detail, style: const pw.TextStyle(fontSize: 8.5, color: muted)),
+                    if (r.status.isNotEmpty)
+                      pw.Text(r.status,
+                          style: pw.TextStyle(
+                            fontSize: 8.5,
+                            fontWeight: pw.FontWeight.bold,
+                            color: r.stage.index >= BatchStage.received.index ? green : orange,
+                          )),
                   ]),
                 ),
                 cell('${r.copies}', align: pw.TextAlign.center),
@@ -210,7 +354,14 @@ class StatementPdf {
             ],
           ),
         ],
+        if (st.byTeacher.isNotEmpty) groupTable('ملخص حسب المدرس', st.byTeacher),
+        if (st.bySubject.isNotEmpty) groupTable('ملخص حسب المادة', st.bySubject),
         pw.SizedBox(height: 16),
+        pw.Text(
+          'اتصور ${st.copies} نسخة · ${st.forShop ? 'استلمت ${st.copiesReceived} · لسه في المطبعة ${st.copiesAtShop}' : 'اتسلم ${st.copiesDelivered} · لسه متسلمش ${st.copies - st.copiesDelivered}'}',
+          style: const pw.TextStyle(fontSize: 10, color: muted),
+        ),
+        pw.SizedBox(height: 6),
         pw.Container(
           padding: const pw.EdgeInsets.all(10),
           decoration: pw.BoxDecoration(border: pw.Border.all(color: ground), borderRadius: pw.BorderRadius.circular(6)),

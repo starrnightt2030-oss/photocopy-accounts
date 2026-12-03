@@ -53,6 +53,7 @@ class AppStore extends ChangeNotifier {
   List<Batch> batches = [];
   List<Payment> payments = [];
   List<AppNotice> notices = [];
+  List<Expense> expenses = [];
 
   final Map<int, SubjectSummary> _summaryCache = {};
 
@@ -69,6 +70,7 @@ class AppStore extends ChangeNotifier {
     batches = await _db.batches();
     payments = await _db.payments();
     notices = await _db.notices();
+    expenses = await _db.expenses();
     _summaryCache.clear();
     notifyListeners();
   }
@@ -179,7 +181,7 @@ class AppStore extends ChangeNotifier {
       teacherDue: tDue,
       teachersOwing: owing.length,
       shopDue: sDue,
-      monthProfit: mProfit,
+      monthProfit: mProfit - expensesTotal(month: now),
       monthCopies: mCopies,
       prevMonthCopies: pCopies,
       openSubjects: open,
@@ -193,7 +195,7 @@ class AppStore extends ChangeNotifier {
       for (var i = count - 1; i >= 0; i--)
         () {
           final m = DateTime(now.year, now.month - i);
-          return (m, byMonth[m.year * 100 + m.month] ?? 0);
+          return (m, (byMonth[m.year * 100 + m.month] ?? 0) - expensesTotal(month: m));
         }(),
     ];
   }
@@ -211,6 +213,41 @@ class AppStore extends ChangeNotifier {
         if (subject(e.key) != null) (subject(e.key)!, e.value),
     ]..sort((a, b) => b.$2.compareTo(a.$2));
     return list;
+  }
+
+  // ---- expenses (مصاريف نقل) -----------------------------------------------
+
+  bool _inMonth(DateTime d, DateTime m) => d.year == m.year && d.month == m.month;
+
+  /// Expenses in a month, or all of them when [month] is null.
+  int expensesTotal({DateTime? month}) =>
+      expenses.where((e) => month == null || _inMonth(e.date, month)).fold(0, (a, e) => a + e.amount);
+
+  /// Expenses tied to one subject.
+  int expensesOf(int subjectId) => expenses.where((e) => e.subjectId == subjectId).fold(0, (a, e) => a + e.amount);
+
+  /// Profit after expenses, in a month or overall.
+  int netProfit({DateTime? month}) =>
+      batches.where((b) => month == null || _inMonth(b.orderedAt, month)).fold(0, (a, b) => a + b.profit) - expensesTotal(month: month);
+
+  Future<Expense> addExpense(Expense e) async {
+    final id = await _db.insertExpense(e);
+    final saved = e.copyWith(id: id);
+    expenses = [...expenses, saved]..sort((a, b) => a.date.compareTo(b.date));
+    await _changed();
+    return saved;
+  }
+
+  Future<void> updateExpense(Expense e) async {
+    await _db.updateExpense(e);
+    expenses = [for (final x in expenses) x.id == e.id ? e : x]..sort((a, b) => a.date.compareTo(b.date));
+    await _changed();
+  }
+
+  Future<void> deleteExpense(Expense e) async {
+    await _db.deleteExpense(e.id!);
+    expenses = expenses.where((x) => x.id != e.id).toList();
+    await _changed();
   }
 
   /// When the teacher's oldest unpaid charge on this subject was made.

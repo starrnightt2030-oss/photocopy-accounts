@@ -371,3 +371,34 @@ class AppNotice {
         subjectId: m['subject_id'] as int?,
       );
 }
+
+/// Money spent that is not a print shop cost, e.g. transport (مصاريف نقل).
+/// It comes off profit. [subjectId] is optional: a trip can serve one subject
+/// or several.
+class Expense {
+  final int? id;
+  final DateTime date;
+  final int amount; // piasters
+  final String note;
+  final int? subjectId;
+
+  const Expense({this.id, required this.date, required this.amount, this.note = '', this.subjectId});
+
+  Expense copyWith({int? id, DateTime? date, int? amount, String? note, int? subjectId, bool clearSubject = false}) => Expense(
+        id: id ?? this.id,
+        date: date ?? this.date,
+        amount: amount ?? this.amount,
+        note: note ?? this.note,
+        subjectId: clearSubject ? null : (subjectId ?? this.subjectId),
+      );
+
+  Map<String, Object?> toMap() => {'id': id, 'date': _ms(date), 'amount': amount, 'note': note, 'subject_id': subjectId};
+
+  factory Expense.fromMap(Map<String, Object?> m) => Expense(
+        id: m['id'] as int?,
+        date: _date(m['date'])!,
+        amount: m['amount'] as int,
+        note: (m['note'] as String?) ?? '',
+        subjectId: m['subject_id'] as int?,
+      );
+}

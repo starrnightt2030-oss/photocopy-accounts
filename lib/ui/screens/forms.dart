@@ -98,8 +98,11 @@ class _TeacherFormState extends State<_TeacherForm> {
 
 // ---------------------------------------------------------------------------
 
-const commonGrades = ['1 إعدادي', '2 إعدادي', '3 إعدادي', '1 ثانوي', '2 ثانوي', '3 ثانوي'];
+/// Grades the app works with: secondary school only.
+const commonGrades = ['الأول الثانوي', 'الثاني الثانوي', 'الثالث الثانوي'];
 
+/// New subject: pick one grade or more (one subject is made per grade).
+/// Editing: exactly one grade. Returns the first subject saved.
 Future<Subject?> showSubjectForm(BuildContext context, {required int teacherId, Subject? subject}) =>
     showSheet<Subject>(context, _SubjectForm(teacherId: teacherId, subject: subject));
 
@@ -114,21 +117,31 @@ class _SubjectForm extends StatefulWidget {
 
 class _SubjectFormState extends State<_SubjectForm> {
   late final _name = TextEditingController(text: widget.subject?.name ?? '');
-  late final _grade = TextEditingController(text: widget.subject?.grade ?? '');
   late final _term = TextEditingController(text: widget.subject?.term ?? '');
+  late final Set<String> _grades = {if (widget.subject != null && widget.subject!.grade.isNotEmpty) widget.subject!.grade};
   String? _error;
+
+  bool get _editing => widget.subject != null;
 
   Future<void> _save() async {
     if (_name.text.trim().isEmpty) {
       setState(() => _error = 'اكتب اسم المادة');
       return;
     }
+    if (_grades.isEmpty) {
+      setState(() => _error = 'اختار الصف');
+      return;
+    }
     final store = context.read<AppStore>();
     Subject saved;
-    if (widget.subject == null) {
-      saved = await store.addSubject(widget.teacherId, _name.text, _grade.text, term: _term.text);
+    if (!_editing) {
+      final made = <Subject>[];
+      for (final g in commonGrades.where(_grades.contains)) {
+        made.add(await store.addSubject(widget.teacherId, _name.text, g, term: _term.text));
+      }
+      saved = made.first;
     } else {
-      saved = widget.subject!.copyWith(name: _name.text.trim(), grade: _grade.text.trim(), term: _term.text.trim());
+      saved = widget.subject!.copyWith(name: _name.text.trim(), grade: _grades.first, term: _term.text.trim());
       await store.updateSubject(saved);
     }
     if (!mounted) return;
@@ -137,28 +150,38 @@ class _SubjectFormState extends State<_SubjectForm> {
   }
 
   @override
-  Widget build(BuildContext context) => SheetForm(
-        title: widget.subject == null ? 'مادة جديدة' : 'تعديل المادة',
-        action: 'حفظ',
-        onSubmit: _save,
-        children: [
-          TextField(controller: _name, autofocus: true, decoration: InputDecoration(labelText: 'المادة (مثلاً فيزياء)', errorText: _error)),
-          _gap,
-          TextField(controller: _grade, decoration: const InputDecoration(labelText: 'الصف الدراسي')),
-          const SizedBox(height: 8),
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final g in commonGrades)
-              ActionChip(
-                label: Text(g),
-                onPressed: () => setState(() => _grade.text = g),
-                backgroundColor: _grade.text == g ? AppColors.skyTint : Colors.white,
-                side: const BorderSide(color: AppColors.line),
-              ),
-          ]),
-          _gap,
-          TextField(controller: _term, decoration: const InputDecoration(labelText: 'الترم أو السنة (اختياري)')),
-        ],
-      );
+  Widget build(BuildContext context) {
+    final grades = [...commonGrades, ..._grades.where((g) => !commonGrades.contains(g))];
+    return SheetForm(
+      title: _editing ? 'تعديل المادة' : 'مادة جديدة',
+      action: 'حفظ',
+      onSubmit: _save,
+      children: [
+        TextField(controller: _name, autofocus: true, decoration: const InputDecoration(labelText: 'المادة (مثلاً فيزياء)')),
+        _gap,
+        Text(_editing ? 'الصف' : 'الصف (تقدر تختار أكتر من صف)', style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final g in grades)
+            FilterChip(
+              label: Text(g),
+              selected: _grades.contains(g),
+              showCheckmark: !_editing,
+              selectedColor: AppColors.skyTint,
+              side: const BorderSide(color: AppColors.line),
+              onSelected: (on) => setState(() {
+                _error = null;
+                if (_editing) _grades.clear();
+                on ? _grades.add(g) : _grades.remove(g);
+              }),
+            ),
+        ]),
+        if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: const TextStyle(color: AppColors.red, fontSize: 12.5))),
+        _gap,
+        TextField(controller: _term, decoration: const InputDecoration(labelText: 'الترم أو السنة (اختياري)')),
+      ],
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -360,4 +383,89 @@ class DateField extends StatelessWidget {
           child: Text(longDate(value)),
         ),
       );
+}
+
+// ---------------------------------------------------------------------------
+
+/// Transport and other expenses (مصاريف نقل) that come off profit.
+Future<void> showExpenseForm(BuildContext context, {Expense? editing, int? subjectId}) =>
+    showSheet<void>(context, _ExpenseForm(editing: editing, subjectId: subjectId));
+
+class _ExpenseForm extends StatefulWidget {
+  final Expense? editing;
+  final int? subjectId;
+  const _ExpenseForm({this.editing, this.subjectId});
+
+  @override
+  State<_ExpenseForm> createState() => _ExpenseFormState();
+}
+
+class _ExpenseFormState extends State<_ExpenseForm> {
+  late final _amount = TextEditingController(text: widget.editing == null ? '' : Money.format(widget.editing!.amount).replaceAll(',', ''));
+  late final _note = TextEditingController(text: widget.editing?.note ?? 'نقل');
+  late DateTime _date = widget.editing?.date ?? DateTime.now();
+  late int? _subjectId = widget.editing?.subjectId ?? widget.subjectId;
+  String? _error;
+
+  Future<void> _save() async {
+    final value = Money.parse(_amount.text);
+    if (value == null || value <= 0) {
+      setState(() => _error = 'اكتب المبلغ صح');
+      return;
+    }
+    final store = context.read<AppStore>();
+    final e = Expense(id: widget.editing?.id, date: _date, amount: value, note: _note.text.trim(), subjectId: _subjectId);
+    widget.editing == null ? await store.addExpense(e) : await store.updateExpense(e);
+    if (!mounted) return;
+    context.read<SoundService>().play(AppSound.save);
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<AppStore>();
+    final subjects = [...store.subjects]..sort((a, b) => a.title.compareTo(b.title));
+    return SheetForm(
+      title: widget.editing == null ? 'مصاريف نقل' : 'تعديل المصروف',
+      action: 'حفظ',
+      onSubmit: _save,
+      extraAction: widget.editing == null
+          ? null
+          : TextButton(
+              onPressed: () async {
+                if (!await confirm(context, 'حذف المصروف', 'متأكد إنك عايز تحذفه؟', ok: 'حذف', danger: true)) return;
+                await store.deleteExpense(widget.editing!);
+                if (context.mounted) Navigator.pop(context);
+              },
+              child: const Text('حذف', style: TextStyle(color: AppColors.red)),
+            ),
+      children: [
+        const Text('بيتخصم من مكسبك، ومش بيظهر لأي مدرس.', style: TextStyle(color: AppColors.muted, fontSize: 13)),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _amount,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w600),
+          decoration: InputDecoration(labelText: 'المبلغ بالجنيه', errorText: _error, suffixText: 'ج.م'),
+        ),
+        _gap,
+        DropdownButtonFormField<int?>(
+          initialValue: _subjectId,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'تخص مادة معينة؟'),
+          items: [
+            const DropdownMenuItem<int?>(value: null, child: Text('مصاريف عامة')),
+            for (final s in subjects)
+              DropdownMenuItem<int?>(value: s.id, child: Text('${s.title} · ${store.teacher(s.teacherId)?.name ?? ''}', overflow: TextOverflow.ellipsis)),
+          ],
+          onChanged: (v) => setState(() => _subjectId = v),
+        ),
+        _gap,
+        DateField(label: 'التاريخ', value: _date, onChanged: (d) => setState(() => _date = d)),
+        _gap,
+        TextField(controller: _note, decoration: const InputDecoration(labelText: 'البيان (مثلاً تاكسي للمطبعة)')),
+      ],
+    );
+  }
 }

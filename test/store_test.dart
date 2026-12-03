@@ -101,4 +101,39 @@ void main() {
     expect(store.shops, hasLength(1));
     expect(synced, 1);
   });
+
+  test('transport expenses come off profit, overall, per month and per subject', () async {
+    final (s, shopId) = await setupSubject();
+    final now = DateTime.now();
+    await store.addBatch(Batch(
+      subjectId: s.id!, printShopId: shopId, kind: BatchKind.base, sheets: 10, copies: 100,
+      sellPrice: 50, costPrice: 35, orderedAt: now,
+    )); // profit 100 × 10 × 0.15 = 150 ج
+    await store.addExpense(Expense(date: now, amount: 3000, note: 'تاكسي', subjectId: s.id));
+    await store.addExpense(Expense(date: DateTime(now.year - 1, 1, 5), amount: 1000));
+    expect(store.netProfit(), 15000 - 4000);
+    expect(store.netProfit(month: now), 15000 - 3000);
+    expect(store.dashboard(now).monthProfit, 12000);
+    expect(store.expensesOf(s.id!), 3000);
+    expect(store.profitLastMonths(now).last.$2, 12000);
+    await store.deleteExpense(store.expenses.first);
+    expect(store.expenses, hasLength(1));
+  });
+
+  test('a version 1 database gets the expenses table on open', () async {
+    final path = inMemoryDatabasePath;
+    final factory = databaseFactoryFfiNoIsolate;
+    final dir = await factory.getDatabasesPath();
+    final file = '$dir/v1_upgrade_test.db';
+    await factory.deleteDatabase(file);
+    final old = await factory.openDatabase(file, options: OpenDatabaseOptions(version: 1, onCreate: (db, v) async {
+      await db.execute('CREATE TABLE subjects(id INTEGER PRIMARY KEY)');
+    }));
+    await old.close();
+    final db = await AppDatabase.open(path: file, factory: factory);
+    expect(await db.expenses(), isEmpty);
+    await db.close();
+    await factory.deleteDatabase(file);
+    expect(path, isNotEmpty);
+  });
 }

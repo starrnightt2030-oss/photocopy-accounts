@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
+import '../../services/auth_service.dart';
 import 'add_batch_screen.dart';
 import 'home_screen.dart';
 import 'lock_screen.dart';
@@ -38,22 +39,37 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  DateTime? _pausedAt;
+
+  /// Leaving the app for more than 30 seconds closes the print shop tab.
+  /// Pauses caused by the fingerprint prompt itself are ignored, otherwise
+  /// the tab would lock again right after a successful fingerprint.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused && _index == _shopTab) {
-      setState(() {
-        _shopUnlocked = false;
-        _index = 0;
-      });
+    if (state == AppLifecycleState.paused) {
+      _pausedAt = AuthService.promptActive ? null : DateTime.now();
+    } else if (state == AppLifecycleState.resumed) {
+      final away = _pausedAt == null ? Duration.zero : DateTime.now().difference(_pausedAt!);
+      _pausedAt = null;
+      if (_index == _shopTab && away > const Duration(seconds: 30)) {
+        setState(() {
+          _shopUnlocked = false;
+          _index = 0;
+        });
+      }
     }
   }
 
+  bool _asking = false;
+
   Future<void> select(int i) async {
-    if (i == _index) return;
+    if (i == _index || _asking) return;
     if (i == _shopTab && !_shopUnlocked) {
+      _asking = true;
       final ok = await Navigator.of(context).push<bool>(
         MaterialPageRoute(builder: (c) => LockScreen(onUnlocked: () => Navigator.pop(c, true))),
       );
+      _asking = false;
       if (ok != true || !mounted) return;
       _shopUnlocked = true;
     }

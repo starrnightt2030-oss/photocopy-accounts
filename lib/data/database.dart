@@ -6,7 +6,7 @@ import 'models.dart';
 /// SQLite storage. One file on the phone, backed up to Google Drive.
 class AppDatabase {
   static const fileName = 'photocopy_accounts.db';
-  static const version = 1;
+  static const version = 2;
 
   final Database db;
   AppDatabase._(this.db);
@@ -20,7 +20,13 @@ class AppDatabase {
       options: OpenDatabaseOptions(
         version: version,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: (db, v) => _create(db),
+        onCreate: (db, v) async {
+          await _create(db);
+          await _createExpenses(db);
+        },
+        onUpgrade: (db, from, to) async {
+          if (from < 2) await _createExpenses(db);
+        },
       ),
     );
     return AppDatabase._(db);
@@ -66,11 +72,18 @@ class AppDatabase {
     await b.commit(noResult: true);
   }
 
+  static Future<void> _createExpenses(Database db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS expenses(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      date INTEGER NOT NULL, amount INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '',
+      subject_id INTEGER REFERENCES subjects(id) ON DELETE SET NULL)''');
+  }
+
   Future<void> close() => db.close();
 
   /// Deletes every record (used by "تصفير البرنامج").
   Future<void> wipeAll() => db.transaction((t) async {
-        for (final table in ['payments', 'batches', 'subjects', 'teachers', 'print_shops', 'notices']) {
+        for (final table in ['expenses', 'payments', 'batches', 'subjects', 'teachers', 'print_shops', 'notices']) {
           await t.delete(table);
         }
       });
@@ -125,6 +138,11 @@ class AppDatabase {
     final id = await db.insert('notices', Map.of(n.toMap())..remove('id'), conflictAlgorithm: ConflictAlgorithm.ignore);
     return id == 0 ? null : id;
   }
+
+  Future<List<Expense>> expenses() async => (await db.query('expenses', orderBy: 'date')).map(Expense.fromMap).toList();
+  Future<int> insertExpense(Expense e) => _insert('expenses', e.toMap());
+  Future<void> updateExpense(Expense e) => _update('expenses', e.id!, e.toMap());
+  Future<void> deleteExpense(int id) => _delete('expenses', id);
 
   Future<void> markAllNoticesRead() => db.update('notices', {'read': 1});
   Future<void> markNoticeRead(int id) => db.update('notices', {'read': 1}, where: 'id = ?', whereArgs: [id]);

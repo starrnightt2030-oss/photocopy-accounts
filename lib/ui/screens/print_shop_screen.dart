@@ -47,6 +47,8 @@ class _PrintShopScreenState extends State<PrintShopScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
               const Expanded(child: Text('المطبعة', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w600))),
+              RoundIconButton(icon: Icons.local_taxi_outlined, tooltip: 'مصاريف نقل', onPressed: () => showExpenseForm(context)),
+              const SizedBox(width: 6),
               RoundIconButton(
                 icon: Icons.description_outlined,
                 tooltip: 'كشف حساب المطبعة',
@@ -76,6 +78,8 @@ class _PrintShopScreenState extends State<PrintShopScreen> {
                 ActionChip(
                   avatar: const Icon(Icons.add, color: Colors.white, size: 18),
                   label: const Text('مطبعة', style: TextStyle(color: Colors.white)),
+                  // The theme gives chips a white fill; force the dark-glass look here.
+                  color: WidgetStatePropertyAll(Colors.white.withValues(alpha: 0.10)),
                   backgroundColor: Colors.white.withValues(alpha: 0.10),
                   side: const BorderSide(color: Colors.white24),
                   onPressed: () async {
@@ -126,6 +130,14 @@ class _PrintShopScreenState extends State<PrintShopScreen> {
                 const AppCard(child: Text('مفيش أوردرات مستنية في المطبعة.', style: TextStyle(color: AppColors.muted))),
               for (final b in pending) Padding(padding: const EdgeInsets.only(bottom: 10), child: _PendingCard(batch: b)),
               const SizedBox(height: 8),
+              SectionTitle('حساب كل مدرس',
+                  trailing: TextButton(
+                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ReportsScreen(initialShopId: shopId))),
+                    child: const Text('تقرير مجمع'),
+                  )),
+              const SizedBox(height: 6),
+              _TeachersAtShop(shopId: shopId),
+              const SizedBox(height: 18),
               const SectionTitle('الباقي لكل مادة'),
               const SizedBox(height: 6),
               if (subjects.isEmpty)
@@ -147,6 +159,20 @@ class _PrintShopScreenState extends State<PrintShopScreen> {
                               ]),
                             ),
                             MoneyText(subjects[i].$2, style: const TextStyle(fontWeight: FontWeight.w700)),
+                            IconButton(
+                              tooltip: 'تقرير المادة',
+                              icon: const Icon(Icons.ios_share_rounded, size: 20, color: AppColors.blue),
+                              onPressed: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => ReportsScreen(
+                                    initialShopId: shopId,
+                                    initialShopTeacherId: subjects[i].$1.teacherId,
+                                    initialSubjectIds: {subjects[i].$1.id!},
+                                  ),
+                                ),
+                              ),
+                            ),
                           ]),
                         ),
                       ),
@@ -370,6 +396,62 @@ class _ShopLedger extends StatelessWidget {
                   const Text('الرصيد ', style: TextStyle(fontSize: 11, color: AppColors.muted)),
                   MoneyText(l.balance, currency: false, style: const TextStyle(fontSize: 11, color: AppColors.muted)),
                 ]),
+              ]),
+            ]),
+          ),
+        ),
+    ]);
+  }
+}
+
+/// One card per teacher: copies printed, cost, paid and what is left, with a
+/// button for that teacher's report to share on WhatsApp.
+class _TeachersAtShop extends StatelessWidget {
+  final int shopId;
+  const _TeachersAtShop({required this.shopId});
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<AppStore>();
+    final byTeacher = <int, Set<int>>{};
+    for (final s in store.subjectsAtShop(shopId)) {
+      byTeacher.putIfAbsent(s.teacherId, () => {}).add(s.id!);
+    }
+    if (byTeacher.isEmpty) {
+      return const AppCard(child: Text('لسه مفيش أوردرات في المطبعة دي.', style: TextStyle(color: AppColors.muted)));
+    }
+    final rows = [
+      for (final e in byTeacher.entries) (teacher: store.teacher(e.key), ids: e.value, sum: store.shopSummary(shopId, subjectIds: e.value)),
+    ]..sort((a, b) => b.sum.due.compareTo(a.sum.due));
+    return Column(children: [
+      for (final r in rows)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: AppCard(
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ReportsScreen(initialShopId: shopId, initialShopTeacherId: r.teacher?.id)),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                InitialAvatar(r.teacher?.name ?? '', size: 38),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(r.teacher?.name ?? '', style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text('${r.ids.length} ${r.ids.length == 1 ? 'مادة' : 'مواد'} · ${r.sum.copies} نسخة',
+                        style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                  ]),
+                ),
+                const Icon(Icons.ios_share_rounded, size: 20, color: AppColors.blue),
+              ]),
+              const SizedBox(height: 10),
+              Row(children: [
+                _Mini('الحساب', moneyOrHidden(context, r.sum.cost, currency: false)),
+                const SizedBox(width: 8),
+                _Mini('اتدفع', moneyOrHidden(context, r.sum.paid, currency: false)),
+                const SizedBox(width: 8),
+                _Mini('الباقي', moneyOrHidden(context, r.sum.due, currency: false)),
               ]),
             ]),
           ),

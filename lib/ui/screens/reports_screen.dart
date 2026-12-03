@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/format.dart';
 import '../../core/money.dart';
 import '../../core/theme.dart';
+import '../../data/models.dart';
 import '../../data/store.dart';
 import '../../services/report_service.dart';
 import '../../services/settings.dart';
@@ -22,7 +23,10 @@ class ReportsScreen extends StatefulWidget {
   final int? initialTeacherId;
   final Set<int>? initialSubjectIds;
   final int? initialShopId;
-  const ReportsScreen({super.key, this.initialTeacherId, this.initialSubjectIds, this.initialShopId});
+
+  /// Print shop report for one teacher only.
+  final int? initialShopTeacherId;
+  const ReportsScreen({super.key, this.initialTeacherId, this.initialSubjectIds, this.initialShopId, this.initialShopTeacherId});
 
   @override
   State<ReportsScreen> createState() => _ReportsScreenState();
@@ -32,6 +36,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   late final bool _forShop = widget.initialShopId != null;
   int? _teacherId;
   int? _shopId;
+  int? _shopTeacherId; // null = all teachers
   Set<int>? _selected;
   final _previewKey = GlobalKey();
   bool _busy = false;
@@ -43,13 +48,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
     super.initState();
     _teacherId = widget.initialTeacherId;
     _shopId = widget.initialShopId;
+    _shopTeacherId = widget.initialShopTeacherId;
     _selected = widget.initialSubjectIds == null ? null : {...widget.initialSubjectIds!};
   }
 
   List<int> _availableSubjects(AppStore store) {
     if (_forShop) {
       final id = _shopId ?? store.shops.first.id!;
-      return [for (final s in store.subjectsAtShop(id)) s.id!];
+      return [
+        for (final s in store.subjectsAtShop(id))
+          if (_shopTeacherId == null || s.teacherId == _shopTeacherId) s.id!,
+      ];
     }
     if (_teacherId == null) return [];
     return [for (final s in store.subjectsOf(_teacherId!)) s.id!];
@@ -83,7 +92,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final partyId = _forShop ? (_shopId ?? store.shops.first.id!) : _teacherId;
     final st = partyId == null || selected.isEmpty
         ? null
-        : Statement.build(store: store, settings: settings, forShop: _forShop, partyId: partyId, subjectIds: selected);
+        : Statement.build(
+            store: store,
+            settings: settings,
+            forShop: _forShop,
+            partyId: partyId,
+            subjectIds: selected,
+            teacherId: _forShop ? _shopTeacherId : null,
+          );
 
     return Scaffold(
       appBar: AppBar(
@@ -106,16 +122,33 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 _selected = null;
               }),
             )
-          else if (store.shops.length > 1)
-            DropdownButtonFormField<int>(
-              initialValue: partyId,
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.print_outlined)),
-              items: [for (final s in store.shops) DropdownMenuItem(value: s.id, child: Text(s.name))],
+          else ...[
+            if (store.shops.length > 1) ...[
+              DropdownButtonFormField<int>(
+                initialValue: partyId,
+                decoration: const InputDecoration(prefixIcon: Icon(Icons.print_outlined)),
+                items: [for (final s in store.shops) DropdownMenuItem(value: s.id, child: Text(s.name))],
+                onChanged: (v) => setState(() {
+                  _shopId = v;
+                  _selected = null;
+                }),
+              ),
+              const SizedBox(height: 10),
+            ],
+            DropdownButtonFormField<int?>(
+              initialValue: _shopTeacherId,
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.person_outline)),
+              items: [
+                const DropdownMenuItem<int?>(value: null, child: Text('كل المدرسين (تقرير مجمع)')),
+                for (final t in store.teachers)
+                  if (store.subjectsAtShop(partyId!).any((s) => s.teacherId == t.id)) DropdownMenuItem<int?>(value: t.id, child: Text(t.name)),
+              ],
               onChanged: (v) => setState(() {
-                _shopId = v;
+                _shopTeacherId = v;
                 _selected = null;
               }),
             ),
+          ],
           const SizedBox(height: 10),
           if (available.isNotEmpty)
             Wrap(spacing: 6, runSpacing: 6, children: [
@@ -298,6 +331,13 @@ class StatementView extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(r.title, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
                   Text(r.detail, style: small),
+                  if (r.status.isNotEmpty)
+                    Text(r.status,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: r.stage.index >= BatchStage.received.index ? AppColors.green : AppColors.orangeInk,
+                        )),
                 ]),
               ),
               SizedBox(width: 40, child: Text('${r.copies}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5))),
@@ -316,7 +356,19 @@ class StatementView extends StatelessWidget {
               ]),
             ),
         ],
+        if (st.byTeacher.isNotEmpty) _GroupTable(title: 'ملخص حسب المدرس', groups: st.byTeacher),
+        if (st.bySubject.isNotEmpty) _GroupTable(title: 'ملخص حسب المادة', groups: st.bySubject),
         const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          decoration: BoxDecoration(color: AppColors.ground, borderRadius: BorderRadius.circular(8)),
+          child: Row(children: [
+            _Count('اتصور', st.copies),
+            _Count(st.forShop ? 'استلمته' : 'اتسلم', st.forShop ? st.copiesReceived : st.copiesDelivered),
+            _Count(st.forShop ? 'لسه في المطبعة' : 'لسه متسلمش', st.forShop ? st.copiesAtShop : st.copies - st.copiesDelivered),
+          ]),
+        ),
+        const SizedBox(height: 8),
         _Sum('الإجمالي (${st.copies} نسخة)', '${Money.format(st.total)} ج.م'),
         _Sum('المدفوع', '${Money.format(st.paid)} ج.م', color: AppColors.green),
         const SizedBox(height: 6),
@@ -349,4 +401,77 @@ class _Sum extends StatelessWidget {
           Text(value, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: color)),
         ]),
       );
+}
+
+class _Count extends StatelessWidget {
+  final String label;
+  final int value;
+  const _Count(this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: Column(children: [
+          Text('$value', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+          Text('$label (نسخة)', style: const TextStyle(fontSize: 10, color: AppColors.muted)),
+        ]),
+      );
+}
+
+/// Breakdown table: one line per subject or per teacher, with a total line.
+class _GroupTable extends StatelessWidget {
+  final String title;
+  final List<StatementGroup> groups;
+  const _GroupTable({required this.title, required this.groups});
+
+  @override
+  Widget build(BuildContext context) {
+    const head = TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600);
+    const cell = TextStyle(fontSize: 10.5);
+    Widget num(String t, {TextStyle style = cell, double w = 56}) => SizedBox(width: w, child: Text(t, textAlign: TextAlign.left, style: style));
+    Widget line(String a, String b, int copies, int total, int paid, {bool bold = false}) {
+      final st = bold ? head : cell;
+      final rem = total - paid;
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        decoration: BoxDecoration(
+          color: bold ? AppColors.ground : null,
+          border: const Border(bottom: BorderSide(color: AppColors.lineSoft)),
+        ),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(a, style: st.copyWith(fontWeight: FontWeight.w600)),
+              if (b.isNotEmpty) Text(b, style: const TextStyle(fontSize: 9.5, color: AppColors.muted)),
+            ]),
+          ),
+          num('$copies', style: st, w: 34),
+          num(Money.format(total), style: st),
+          num(Money.format(paid), style: st.copyWith(color: AppColors.green)),
+          num(Money.format(rem), style: st.copyWith(fontWeight: FontWeight.w700, color: rem > 0 ? AppColors.red : AppColors.green)),
+        ]),
+      );
+    }
+
+    final copies = groups.fold(0, (a, g) => a + g.copies);
+    final total = groups.fold(0, (a, g) => a + g.total);
+    final paid = groups.fold(0, (a, g) => a + g.paid);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SizedBox(height: 12),
+      Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 4),
+      Container(
+        color: AppColors.ground,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        child: Row(children: [
+          const Expanded(child: Text('البند', style: head)),
+          num('نسخ', style: head, w: 34),
+          num('الحساب', style: head),
+          num('اتدفع', style: head),
+          num('الباقي', style: head),
+        ]),
+      ),
+      for (final g in groups) line(g.title, g.subtitle, g.copies, g.total, g.paid),
+      line('الإجمالي', '', copies, total, paid, bold: true),
+    ]);
+  }
 }
