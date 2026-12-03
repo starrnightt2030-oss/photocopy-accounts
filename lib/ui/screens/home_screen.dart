@@ -42,6 +42,8 @@ class HomeScreen extends StatelessWidget {
                   const _QuickActions(),
                   const SizedBox(height: 18),
                   const _FollowUps(),
+                  const SizedBox(height: 8),
+                  const DeveloperCredit(),
                 ]),
               ),
             ),

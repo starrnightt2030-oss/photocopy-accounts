@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/theme.dart';
 import '../../services/auth_service.dart';
+import '../widgets/common.dart';
 import '../../services/settings.dart';
 import '../../services/sound_service.dart';
 
@@ -129,14 +130,10 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Container(
-                width: 76,
-                height: 76,
-                decoration: BoxDecoration(color: AppColors.teal, borderRadius: BorderRadius.circular(24)),
-                child: const Icon(Icons.print_outlined, size: 38, color: AppColors.navyInk),
-              ),
-              const SizedBox(height: 14),
-              const Text('حسابات التصوير', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w600)),
+              const AppLogo(size: 112),
+              const SizedBox(height: 10),
+              const Text(appName, style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: 0.5)),
+              const Text('إدارة وحسابات تصوير المذكرات', style: TextStyle(color: AppColors.onNavyMuted, fontSize: 13)),
               const SizedBox(height: 6),
               Text(_hint, style: TextStyle(color: _error != null ? const Color(0xFFFFB4B4) : AppColors.onNavyMuted, fontSize: 14)),
               const SizedBox(height: 26),
@@ -185,6 +182,8 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
                   ],
                 ),
               ),
+              const SizedBox(height: 18),
+              const DeveloperCredit(onDark: true),
             ]),
           ),
         ),

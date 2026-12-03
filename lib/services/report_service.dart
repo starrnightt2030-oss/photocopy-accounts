@@ -287,7 +287,7 @@ class StatementPdf {
           if (logo != null) pw.Container(width: 44, height: 44, margin: const pw.EdgeInsets.only(left: 10), child: pw.Image(logo)),
           pw.Expanded(
             child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-              pw.Text(st.businessName.isEmpty ? 'حسابات التصوير' : st.businessName, style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
+              pw.Text(st.businessName.isEmpty ? 'Printora' : st.businessName, style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
               if (st.businessPhone.isNotEmpty) pw.Text(st.businessPhone, style: const pw.TextStyle(fontSize: 10, color: muted)),
             ]),
           ),

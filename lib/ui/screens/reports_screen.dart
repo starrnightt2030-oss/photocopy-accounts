@@ -296,7 +296,7 @@ class StatementView extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(st.businessName.isEmpty ? 'حسابات التصوير' : st.businessName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                Text(st.businessName.isEmpty ? 'Printora' : st.businessName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                 if (st.businessPhone.isNotEmpty) Text(st.businessPhone, style: small, textDirection: TextDirection.ltr),
               ]),
             ),

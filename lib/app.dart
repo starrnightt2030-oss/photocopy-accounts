@@ -16,7 +16,7 @@ class PhotocopyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'حسابات التصوير',
+      title: 'Printora',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       locale: const Locale('ar', 'EG'),

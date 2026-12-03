@@ -63,7 +63,7 @@ class AuthService {
     _busy = true;
     try {
       return await _bio.authenticate(
-        localizedReason: 'افتح حسابات التصوير',
+        localizedReason: 'افتح Printora',
         biometricOnly: true,
         sensitiveTransaction: false,
       );

@@ -126,7 +126,20 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 24),
-          const Center(child: Text('حسابات التصوير · الإصدار 1.0', style: TextStyle(color: AppColors.muted, fontSize: 12))),
+          AppCard(
+            child: Row(children: [
+              const AppLogo(size: 56),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text(appName, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                  const Text('إدارة وحسابات تصوير المذكرات', style: TextStyle(color: AppColors.muted, fontSize: 12.5)),
+                  const SizedBox(height: 2),
+                  Text('Version 1.0 · Developed by $developerName', textDirection: TextDirection.ltr, style: const TextStyle(color: AppColors.inkSoft, fontSize: 11.5)),
+                ]),
+              ),
+            ]),
+          ),
         ],
       ),
     );

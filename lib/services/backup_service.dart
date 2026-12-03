@@ -266,7 +266,7 @@ class BackupService extends ChangeNotifier {
     final snap = await _snapshot();
     final out = File(p.join(snap.parent.path, 'حسابات-التصوير-${DateFormat('yyyy-MM-dd').format(DateTime.now())}.db'));
     await snap.copy(out.path);
-    await SharePlus.instance.share(ShareParams(files: [XFile(out.path)], text: 'نسخة احتياطية من حسابات التصوير'));
+    await SharePlus.instance.share(ShareParams(files: [XFile(out.path)], text: 'نسخة احتياطية من Printora'));
   }
 
   Future<bool> importFile() async {

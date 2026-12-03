@@ -327,3 +327,32 @@ Future<bool> confirm(BuildContext context, String title, String body, {String ok
   );
   return r ?? false;
 }
+
+const appName = 'Printora';
+const developerName = 'Mohamed-Eldawly';
+
+/// "Developed by Mohamed-Eldawly", shown at the bottom of the main screens.
+class DeveloperCredit extends StatelessWidget {
+  final bool onDark;
+  const DeveloperCredit({super.key, this.onDark = false});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Text(
+          '$appName · Developed by $developerName',
+          textAlign: TextAlign.center,
+          textDirection: TextDirection.ltr,
+          style: TextStyle(fontSize: 11.5, letterSpacing: 0.3, color: onDark ? AppColors.onNavyMuted : AppColors.muted),
+        ),
+      );
+}
+
+/// The Printora logo (the launcher icon) at a given size.
+class AppLogo extends StatelessWidget {
+  final double size;
+  const AppLogo({super.key, this.size = 76});
+
+  @override
+  Widget build(BuildContext context) => Image.asset('assets/icon.png', width: size, height: size, filterQuality: FilterQuality.medium);
+}
