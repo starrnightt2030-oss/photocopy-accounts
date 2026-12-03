@@ -8,12 +8,15 @@ import 'package:photocopy_accounts/core/theme.dart';
 import 'package:photocopy_accounts/data/database.dart';
 import 'package:photocopy_accounts/data/models.dart';
 import 'package:photocopy_accounts/data/store.dart';
+import 'package:photocopy_accounts/services/auth_service.dart';
 import 'package:photocopy_accounts/services/backup_service.dart';
 import 'package:photocopy_accounts/services/settings.dart';
 import 'package:photocopy_accounts/services/sound_service.dart';
 import 'package:photocopy_accounts/ui/screens/add_batch_screen.dart';
 import 'package:photocopy_accounts/ui/screens/home_shell.dart';
+import 'package:photocopy_accounts/ui/screens/lock_screen.dart';
 import 'package:photocopy_accounts/ui/screens/notifications_screen.dart';
+import 'package:photocopy_accounts/ui/screens/print_shop_screen.dart';
 import 'package:photocopy_accounts/ui/screens/profits_screen.dart';
 import 'package:photocopy_accounts/ui/screens/reports_screen.dart';
 import 'package:photocopy_accounts/ui/screens/settings_screen.dart';
@@ -78,6 +81,7 @@ void main() {
         ChangeNotifierProvider.value(value: store),
         ChangeNotifierProvider(create: (_) => BackupService(store, settings)),
         Provider(create: (_) => SoundService()..enabled = false),
+        Provider(create: (_) => AuthService()),
       ],
       child: MaterialApp(
         theme: buildTheme(),
@@ -93,10 +97,18 @@ void main() {
   testWidgets('home and every tab render', (tester) async {
     await pump(tester, const HomeShell());
     expect(find.text('محتاج متابعة'), findsOneWidget);
-    for (final label in ['المدرسين', 'المطبعة', 'التقارير', 'الرئيسية']) {
+    for (final label in ['المدرسين', 'التقارير', 'الرئيسية']) {
       await tester.tap(find.text(label).last);
       await tester.pumpAndSettle();
     }
+    // The print shop tab asks for the PIN first.
+    await tester.tap(find.text('المطبعة').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(LockScreen), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(LockScreen), findsNothing);
+    expect(find.text('عليك للمطبعة'), findsNothing);
     // Eye toggle hides money.
     await tester.tap(find.byTooltip('إخفاء الأرصدة'));
     await tester.pumpAndSettle();
@@ -123,6 +135,14 @@ void main() {
     expect(find.text('200 ج'), findsOneWidget); // 10 copies × 20
     expect(find.textContaining('مكسب'), findsNothing);
     expect(find.textContaining('تكلفة'), findsNothing);
+  });
+
+  testWidgets('print shop tab shows the account and its history', (tester) async {
+    await pump(tester, const PrintShopScreen());
+    expect(find.text('عليك للمطبعة'), findsOneWidget);
+    expect(find.text('حركة الحساب'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('−1,000'), 200, scrollable: find.byType(Scrollable).last);
+    expect(find.text('−1,000'), findsOneWidget); // the shop payment in the history
   });
 
   testWidgets('home shows no profit; profits screen shows it per subject', (tester) async {

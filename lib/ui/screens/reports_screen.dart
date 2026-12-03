@@ -29,7 +29,7 @@ class ReportsScreen extends StatefulWidget {
 }
 
 class _ReportsScreenState extends State<ReportsScreen> {
-  late bool _forShop = widget.initialShopId != null;
+  late final bool _forShop = widget.initialShopId != null;
   int? _teacherId;
   int? _shopId;
   Set<int>? _selected;
@@ -88,21 +88,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: _standalone,
-        title: const Text('كشف حساب'),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(60),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
-            child: PillSegments<bool>(
-              value: _forShop,
-              onChanged: (v) => setState(() {
-                _forShop = v;
-                _selected = null;
-              }),
-              options: const [(false, 'حساب مدرس'), (true, 'حساب مطبعة')],
-            ),
-          ),
-        ),
+        // A print shop statement shows costs, so it opens only from the
+        // print shop tab (which needs the PIN), never from this tab.
+        title: Text(_forShop ? 'كشف حساب المطبعة' : 'كشف حساب'),
       ),
       body: ListView(
         padding: EdgeInsets.fromLTRB(16, 4, 16, _standalone ? 24 : 120),

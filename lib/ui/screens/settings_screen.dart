@@ -268,7 +268,7 @@ class _DriveCard extends StatelessWidget {
                   context: context,
                   builder: (c) => AlertDialog(
                     title: const Text('ربط Google Drive'),
-                    content: const Text('النسخة دي من التطبيق لسه متربطتش بحساب Google Cloud. خطوات الربط موجودة في ملف README في الريبو. لحد ما تتربط، استخدم "تصدير نسخة" تحت عشان تحفظ ملف على Drive بإيدك.'),
+                    content: const Text('المزامنة المباشرة مع Drive لسه محتاجة إعداد Google Cloud.\n\nلحد ده، بياناتك بتتحفظ لوحدها على حساب جوجل بتاع الموبايل عن طريق أندرويد، وبترجع لوحدها لو نزّلت التطبيق تاني أو غيرت الموبايل. اتأكد إن النسخ الاحتياطي من جوجل شغال في إعدادات الموبايل.\n\nوتقدر كمان تعمل "تصدير نسخة" تحت وتحفظ الملف على Drive بإيدك.'),
                     actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('تمام'))],
                   ),
                 );

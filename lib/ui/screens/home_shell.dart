@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import 'add_batch_screen.dart';
 import 'home_screen.dart';
+import 'lock_screen.dart';
 import 'print_shop_screen.dart';
 import 'reports_screen.dart';
 import 'teachers_screen.dart';
@@ -17,20 +18,61 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _index = 0;
 
-  void select(int i) => setState(() => _index = i);
+  /// The print shop tab holds costs, so it asks for the PIN or fingerprint
+  /// every time it is opened, and locks again when you leave it.
+  static const _shopTab = 2;
+  bool _shopUnlocked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused && _index == _shopTab) {
+      setState(() {
+        _shopUnlocked = false;
+        _index = 0;
+      });
+    }
+  }
+
+  Future<void> select(int i) async {
+    if (i == _index) return;
+    if (i == _shopTab && !_shopUnlocked) {
+      final ok = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(builder: (c) => LockScreen(onUnlocked: () => Navigator.pop(c, true))),
+      );
+      if (ok != true || !mounted) return;
+      _shopUnlocked = true;
+    }
+    setState(() {
+      if (i != _shopTab) _shopUnlocked = false;
+      _index = i;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       extendBody: true,
-      body: IndexedStack(index: _index, children: const [
-        HomeScreen(),
-        TeachersScreen(),
-        PrintShopScreen(),
-        ReportsScreen(),
+      body: IndexedStack(index: _index, children: [
+        const HomeScreen(),
+        const TeachersScreen(),
+        // Not built at all while locked, so nothing of it is in the tree.
+        _shopUnlocked ? const PrintShopScreen() : const SizedBox.shrink(),
+        const ReportsScreen(),
       ]),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       floatingActionButton: Container(

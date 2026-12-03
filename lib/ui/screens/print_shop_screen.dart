@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/format.dart';
 import '../../core/money.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
@@ -135,7 +136,7 @@ class _PrintShopScreenState extends State<PrintShopScreen> {
                   child: Column(children: [
                     for (var i = 0; i < subjects.length; i++) ...[
                       InkWell(
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SubjectScreen(subjectId: subjects[i].$1.id!))),
+                        onTap: () => showPaymentSheet(context, subject: subjects[i].$1, party: PaymentParty.shop),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 10),
                           child: Row(children: [
@@ -153,6 +154,10 @@ class _PrintShopScreenState extends State<PrintShopScreen> {
                     ],
                   ]),
                 ),
+              const SizedBox(height: 18),
+              const SectionTitle('حركة الحساب'),
+              const SizedBox(height: 6),
+              _ShopLedger(shopId: shopId),
             ],
           ),
         ),
@@ -282,5 +287,93 @@ class _PayShopSheetState extends State<_PayShopSheet> {
         TextField(controller: _note, decoration: const InputDecoration(labelText: 'ملاحظة')),
       ],
     );
+  }
+}
+
+/// Every order sent to this shop and every payment to it, newest first, with
+/// the balance after each line.
+class _ShopLedger extends StatelessWidget {
+  final int shopId;
+  const _ShopLedger({required this.shopId});
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<AppStore>();
+    final events = <({DateTime date, int order, String title, String sub, int charge, int pay, Payment? p})>[];
+    for (final b in store.batches.where((b) => b.printShopId == shopId)) {
+      final s = store.subject(b.subjectId);
+      events.add((
+        date: b.orderedAt,
+        order: 0,
+        title: '${store.batchLabel(b)} · ${s?.title ?? ''}',
+        sub: '${b.copies} نسخة × ${b.sheets} ورقة · ${shortDate(b.orderedAt)}',
+        charge: b.cost,
+        pay: 0,
+        p: null,
+      ));
+    }
+    for (final p in store.payments.where((p) => p.party == PaymentParty.shop && p.printShopId == shopId)) {
+      final s = store.subject(p.subjectId);
+      events.add((
+        date: p.date,
+        order: 1,
+        title: p.note.isEmpty ? 'سداد للمطبعة' : p.note,
+        sub: '${s?.title ?? ''} · ${shortDate(p.date)}',
+        charge: 0,
+        pay: p.amount,
+        p: p,
+      ));
+    }
+    events.sort((a, b) {
+      final c = a.date.compareTo(b.date);
+      return c != 0 ? c : a.order.compareTo(b.order);
+    });
+    var balance = 0;
+    final lines = [
+      for (final e in events) (e: e, balance: balance += e.charge - e.pay),
+    ].reversed.toList();
+    if (lines.isEmpty) {
+      return const AppCard(child: Text('لسه مفيش حركة مع المطبعة دي.', style: TextStyle(color: AppColors.muted)));
+    }
+    return Column(children: [
+      for (final l in lines)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            onTap: l.e.p == null
+                ? null
+                : () {
+                    final s = store.subject(l.e.p!.subjectId);
+                    if (s != null) showPaymentSheet(context, subject: s, party: PaymentParty.shop, editing: l.e.p);
+                  },
+            child: Row(children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(color: l.e.charge > 0 ? AppColors.purpleSoft : AppColors.greenTint, borderRadius: BorderRadius.circular(12)),
+                child: Icon(l.e.charge > 0 ? Icons.print_outlined : Icons.payments_outlined, color: l.e.charge > 0 ? AppColors.purple : AppColors.green, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(l.e.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  Text(l.e.sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
+                ]),
+              ),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                MoneyText(l.e.charge > 0 ? l.e.charge : l.e.pay,
+                    prefix: l.e.charge > 0 ? '+' : '−',
+                    currency: false,
+                    style: TextStyle(fontWeight: FontWeight.w700, color: l.e.charge > 0 ? AppColors.purple : AppColors.green)),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Text('الرصيد ', style: TextStyle(fontSize: 11, color: AppColors.muted)),
+                  MoneyText(l.balance, currency: false, style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+                ]),
+              ]),
+            ]),
+          ),
+        ),
+    ]);
   }
 }

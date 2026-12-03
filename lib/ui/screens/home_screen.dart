@@ -155,6 +155,7 @@ class _StatsGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final diff = d.monthCopies - d.prevMonthCopies;
+    final toDeliver = context.watch<AppStore>().awaitingDelivery().length;
     final now = DateTime.now();
     final collected = context
         .watch<AppStore>()
@@ -164,8 +165,8 @@ class _StatsGrid extends StatelessWidget {
     final tiles = [
       _Stat('اتحصّل في ${monthName(now.month)}', collected, true, d.teachersOwing == 0 ? 'كله خالص' : '${plural(d.teachersOwing, 'مدرس', 'مدرسين')} عليهم فلوس', 'ج',
           AppColors.tealTint, AppColors.tealDeep, () => HomeShell.switchTab(context, 1)),
-      _Stat('عليك للمطبعة', d.shopDue, true, d.shopDue <= 0 ? 'مفيش عليك حاجة' : 'من الإجمالي', 'م', const Color(0xEBFFFFFF), AppColors.blue,
-          () => HomeShell.switchTab(context, 2)),
+      _Stat('مستني تسليم', toDeliver, false, toDeliver == 0 ? 'مفيش حاجة مستنية' : 'استلمتها ولسه متسلمتش', 'ت', const Color(0xEBFFFFFF), AppColors.blue,
+          () => HomeShell.switchTab(context, 1)),
       _Stat('نسخ الشهر', d.monthCopies, false, '${diff >= 0 ? '+' : ''}$diff عن الشهر اللي فات', 'ن', AppColors.skyTint, AppColors.blueDeep,
           () => HomeShell.switchTab(context, 3)),
       _Stat('مواد مفتوحة', d.openSubjects, false, 'بتتقفل لوحدها لما تخلص', 'ك', AppColors.purpleTint, AppColors.purple, () => HomeShell.switchTab(context, 1)),
