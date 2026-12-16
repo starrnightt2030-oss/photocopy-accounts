@@ -7,6 +7,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../core/format.dart';
 import '../core/money.dart';
+import '../data/calc.dart';
 import '../data/models.dart';
 import '../data/store.dart';
 import 'settings.dart';
@@ -20,7 +21,24 @@ class StatementRow {
 
   /// Where the batch is now, with the date: "اتسلمت للمدرس 3 ديسمبر".
   final String status;
-  const StatementRow(this.title, this.detail, this.copies, this.amount, {this.stage = BatchStage.delivered, this.status = ''});
+
+  /// ورق المذكرة (per copy), سعر الورقة (بيع للمدرس أو تكلفة للمطبعة),
+  /// وسعر/تكلفة النسخة = sheets × unitPrice.
+  final int sheets;
+  final int unitPrice;
+  final int copyPrice;
+
+  const StatementRow(
+    this.title,
+    this.detail,
+    this.copies,
+    this.amount, {
+    this.stage = BatchStage.delivered,
+    this.status = '',
+    this.sheets = 0,
+    this.unitPrice = 0,
+    this.copyPrice = 0,
+  });
 }
 
 class StatementPayment {
@@ -40,6 +58,8 @@ class StatementGroup {
   final int paid;
   const StatementGroup(this.title, this.subtitle, this.copies, this.total, this.paid);
   int get remaining => total - paid;
+  PayState get state => payState(total: total, paid: paid);
+  String get stateLabel => payStateLabel(state);
 }
 
 /// Everything a statement (كشف حساب) shows, for a teacher or a print shop.
@@ -85,6 +105,9 @@ class Statement {
   int get remaining => total - paid;
   int get copies => rows.fold(0, (a, r) => a + r.copies);
 
+  /// Total paper printed = sheets per copy × copies, summed over all batches.
+  int get totalPrintedSheets => rows.fold(0, (a, r) => a + r.sheets * r.copies);
+
   int _copiesWhere(bool Function(BatchStage) f) => rows.where((r) => f(r.stage)).fold(0, (a, r) => a + r.copies);
 
   /// Still being printed (ordered or at the shop).
@@ -112,6 +135,16 @@ class Statement {
       ..writeln('الإجمالي: ${Money.format(total)} ج.م')
       ..writeln('المدفوع: ${Money.format(paid)} ج.م')
       ..writeln('$remainingLabel: ${Money.format(remaining.abs())} ج.م');
+    void groups(String title, List<StatementGroup> list) {
+      if (list.isEmpty) return;
+      b.writeln(title);
+      for (final g in list) {
+        b.writeln('• ${g.title}${g.subtitle.isEmpty ? '' : ' (${g.subtitle})'}: ${g.copies} نسخة · الحساب ${Money.format(g.total)} · اتدفع ${Money.format(g.paid)} · الباقي ${Money.format(g.remaining)} — ${g.stateLabel}');
+      }
+    }
+
+    groups('ملخص حسب المدرس:', byTeacher);
+    groups('ملخص حسب المادة:', bySubject);
     if (businessName.isNotEmpty) b.writeln('— $businessName');
     return b.toString();
   }
@@ -154,11 +187,14 @@ class Statement {
         final amount = forShop ? b.cost : b.total;
         rows.add(StatementRow(
           '${s.title} · ${store.batchLabel(b)}',
-          '${b.sheets} ورقة × ${Money.price(unit)} = ${Money.format(b.sheets * unit)} ج للنسخة · اتطلبت ${shortDate(b.orderedAt)}',
+          'سعر النسخة ${Money.format(b.sheets * unit)} ج · اتطلبت ${shortDate(b.orderedAt)}',
           b.copies,
           amount,
           stage: b.stage,
           status: _status(b, forShop),
+          sheets: b.sheets,
+          unitPrice: unit,
+          copyPrice: b.sheets * unit,
         ));
         sCopies += b.copies;
         sTotal += amount;
@@ -220,30 +256,38 @@ class StatementPdf {
     const ground = PdfColor.fromInt(0xFFE8EEF5);
     const green = PdfColor.fromInt(0xFF1E9E6A);
     const orange = PdfColor.fromInt(0xFFB4570F);
+    const red = PdfColor.fromInt(0xFFC0392B);
 
-    pw.Widget cell(String t, {bool b = false, pw.TextAlign align = pw.TextAlign.right, PdfColor? color}) => pw.Padding(
-          padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-          child: pw.Text(t, textAlign: align, style: pw.TextStyle(fontSize: 10, fontWeight: b ? pw.FontWeight.bold : null, color: color)),
+    pw.Widget cell(String t, {bool b = false, pw.TextAlign align = pw.TextAlign.right, PdfColor? color, double size = 10}) => pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+          child: pw.Text(t, textAlign: align, style: pw.TextStyle(fontSize: size, fontWeight: b ? pw.FontWeight.bold : null, color: color)),
         );
+
+    PdfColor stateColor(PayState s) => switch (s) {
+          PayState.paid || PayState.overpaid => green,
+          PayState.partial => orange,
+          PayState.unpaid => red,
+        };
 
     pw.Widget groupTable(String title, List<StatementGroup> groups) {
       final copies = groups.fold(0, (a, g) => a + g.copies);
       final total = groups.fold(0, (a, g) => a + g.total);
       final paid = groups.fold(0, (a, g) => a + g.paid);
-      pw.TableRow line(String a, String b, int c, int t, int p, {bool bold = false}) => pw.TableRow(
+      pw.TableRow line(String a, String b, int c, int t, int p, PayState state, {bool bold = false}) => pw.TableRow(
             decoration: bold ? const pw.BoxDecoration(color: ground) : null,
             children: [
               pw.Padding(
-                padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4),
                 child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
                   pw.Text(a, style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
                   if (b.isNotEmpty) pw.Text(b, style: const pw.TextStyle(fontSize: 8, color: muted)),
                 ]),
               ),
-              cell('$c', align: pw.TextAlign.center, b: bold),
-              cell(Money.format(t), align: pw.TextAlign.left, b: bold),
-              cell(Money.format(p), align: pw.TextAlign.left, b: bold, color: green),
-              cell(Money.format(t - p), align: pw.TextAlign.left, b: true),
+              cell(bold ? '' : payStateLabel(state), align: pw.TextAlign.center, b: true, color: stateColor(state), size: 8.5),
+              cell('$c', align: pw.TextAlign.center, b: bold, size: 9),
+              cell(Money.format(t), align: pw.TextAlign.left, b: bold, size: 9),
+              cell(Money.format(p), align: pw.TextAlign.left, b: bold, color: green, size: 9),
+              cell(Money.format(t - p), align: pw.TextAlign.left, b: true, size: 9),
             ],
           );
       return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
@@ -253,22 +297,24 @@ class StatementPdf {
         pw.Table(
           border: const pw.TableBorder(horizontalInside: pw.BorderSide(color: ground)),
           columnWidths: {
-            0: const pw.FlexColumnWidth(3.4),
-            1: const pw.FlexColumnWidth(0.9),
-            2: const pw.FlexColumnWidth(1.4),
-            3: const pw.FlexColumnWidth(1.4),
-            4: const pw.FlexColumnWidth(1.4),
+            0: const pw.FlexColumnWidth(3.0),
+            1: const pw.FlexColumnWidth(1.15),
+            2: const pw.FlexColumnWidth(0.65),
+            3: const pw.FlexColumnWidth(1.3),
+            4: const pw.FlexColumnWidth(1.3),
+            5: const pw.FlexColumnWidth(1.3),
           },
           children: [
             pw.TableRow(decoration: const pw.BoxDecoration(color: ground), children: [
-              cell('البند', b: true),
-              cell('نسخ', b: true, align: pw.TextAlign.center),
-              cell('الحساب', b: true, align: pw.TextAlign.left),
-              cell('اتدفع', b: true, align: pw.TextAlign.left),
-              cell('الباقي', b: true, align: pw.TextAlign.left),
+              cell('البند', b: true, size: 9),
+              cell('الحالة', b: true, align: pw.TextAlign.center, size: 9),
+              cell('نسخ', b: true, align: pw.TextAlign.center, size: 9),
+              cell('الحساب', b: true, align: pw.TextAlign.left, size: 9),
+              cell('اتدفع', b: true, align: pw.TextAlign.left, size: 9),
+              cell('الباقي', b: true, align: pw.TextAlign.left, size: 9),
             ]),
-            for (final g in groups) line(g.title, g.subtitle, g.copies, g.total, g.paid),
-            line('الإجمالي', '', copies, total, paid, bold: true),
+            for (final g in groups) line(g.title, g.subtitle, g.copies, g.total, g.paid, g.state),
+            line('الإجمالي', '', copies, total, paid, payState(total: total, paid: paid), bold: true),
           ],
         ),
       ]);
@@ -292,7 +338,7 @@ class StatementPdf {
             ]),
           ),
           pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
-            pw.Text('كشف حساب', style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: navy)),
+            pw.Text(st.forShop ? 'كشف حساب المطبعة' : 'كشف حساب', style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: navy)),
             pw.Text(longDate(st.date), style: const pw.TextStyle(fontSize: 10, color: muted)),
           ]),
         ]),
@@ -303,38 +349,55 @@ class StatementPdf {
       ]),
       build: (_) => [
         pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-          pw.Text('السادة / ${st.partyName}', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
-          pw.Text(st.subjectTitles.join('، '), style: const pw.TextStyle(fontSize: 10, color: muted)),
+          pw.Text('${st.forShop ? 'المطبعة' : 'السادة'} / ${st.partyName}', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+          pw.Text(st.scope, style: const pw.TextStyle(fontSize: 10, color: muted)),
         ]),
         pw.SizedBox(height: 12),
         pw.Table(
-          columnWidths: {0: const pw.FlexColumnWidth(5), 1: const pw.FlexColumnWidth(1.2), 2: const pw.FlexColumnWidth(1.8)},
+          columnWidths: {
+            0: const pw.FlexColumnWidth(3.1),
+            1: const pw.FlexColumnWidth(0.75),
+            2: const pw.FlexColumnWidth(1.15),
+            3: const pw.FlexColumnWidth(0.75),
+            4: const pw.FlexColumnWidth(1.35),
+          },
           border: const pw.TableBorder(horizontalInside: pw.BorderSide(color: ground)),
           children: [
             pw.TableRow(decoration: const pw.BoxDecoration(color: ground), children: [
-              cell('البند', b: true),
-              cell('نسخ', b: true, align: pw.TextAlign.center),
-              cell(st.forShop ? 'التكلفة' : 'المبلغ', b: true, align: pw.TextAlign.left),
+              cell('البند', b: true, size: 9),
+              cell('ورق', b: true, align: pw.TextAlign.center, size: 9),
+              cell(st.forShop ? 'سعر التكلفة' : 'سعر البيع', b: true, align: pw.TextAlign.center, size: 9),
+              cell('نسخ', b: true, align: pw.TextAlign.center, size: 9),
+              cell('الإجمالي', b: true, align: pw.TextAlign.left, size: 9),
             ]),
             for (final r in st.rows)
               pw.TableRow(children: [
                 pw.Padding(
-                  padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                  padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 5),
                   child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                    pw.Text(r.title, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
-                    pw.Text(r.detail, style: const pw.TextStyle(fontSize: 8.5, color: muted)),
+                    pw.Text(r.title, style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                    pw.Text(r.detail, style: const pw.TextStyle(fontSize: 8, color: muted)),
                     if (r.status.isNotEmpty)
                       pw.Text(r.status,
                           style: pw.TextStyle(
-                            fontSize: 8.5,
+                            fontSize: 8,
                             fontWeight: pw.FontWeight.bold,
                             color: r.stage.index >= BatchStage.received.index ? green : orange,
                           )),
                   ]),
                 ),
-                cell('${r.copies}', align: pw.TextAlign.center),
-                cell(Money.format(r.amount), b: true, align: pw.TextAlign.left),
+                cell('${r.sheets}', align: pw.TextAlign.center, size: 9),
+                cell(Money.price(r.unitPrice), align: pw.TextAlign.center, b: true, size: 9),
+                cell('${r.copies}', align: pw.TextAlign.center, size: 9),
+                cell(Money.format(r.amount), b: true, align: pw.TextAlign.left, size: 9.5),
               ]),
+            pw.TableRow(decoration: const pw.BoxDecoration(color: ground), children: [
+              cell('الإجمالي العام · ${st.copies} نسخة · ${st.totalPrintedSheets} ورقة مطبوعة', b: true, size: 9),
+              cell('', size: 9),
+              cell('', size: 9),
+              cell('', size: 9),
+              cell(Money.format(st.total), b: true, align: pw.TextAlign.left, size: 10),
+            ]),
           ],
         ),
         if (st.payments.isNotEmpty) ...[
@@ -358,7 +421,7 @@ class StatementPdf {
         if (st.bySubject.isNotEmpty) groupTable('ملخص حسب المادة', st.bySubject),
         pw.SizedBox(height: 16),
         pw.Text(
-          'اتصور ${st.copies} نسخة · ${st.forShop ? 'استلمت ${st.copiesReceived} · لسه في المطبعة ${st.copiesAtShop}' : 'اتسلم ${st.copiesDelivered} · لسه متسلمش ${st.copies - st.copiesDelivered}'}',
+          'اتصور ${st.copies} نسخة · ${st.totalPrintedSheets} ورقة مطبوعة · ${st.forShop ? 'استلمت ${st.copiesReceived} · لسه في المطبعة ${st.copiesAtShop}' : 'اتسلم ${st.copiesDelivered} · لسه متسلمش ${st.copies - st.copiesDelivered}'}',
           style: const pw.TextStyle(fontSize: 10, color: muted),
         ),
         pw.SizedBox(height: 6),
@@ -366,6 +429,7 @@ class StatementPdf {
           padding: const pw.EdgeInsets.all(10),
           decoration: pw.BoxDecoration(border: pw.Border.all(color: ground), borderRadius: pw.BorderRadius.circular(6)),
           child: pw.Column(children: [
+            _sumRow('إجمالي الورق المطبوع', '${st.totalPrintedSheets} ورقة'),
             _sumRow('الإجمالي (${st.copies} نسخة)', '${Money.format(st.total)} ج.م'),
             _sumRow('المدفوع', '${Money.format(st.paid)} ج.م'),
             pw.SizedBox(height: 6),

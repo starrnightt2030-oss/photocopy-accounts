@@ -128,4 +128,14 @@ void main() {
     ]);
     expect(out, {2: 700, 3: 300});
   });
+
+  test('pay state tells unpaid, part paid, paid and overpaid apart', () {
+    expect(payState(total: 100, paid: 0), PayState.unpaid);
+    expect(payState(total: 100, paid: 40), PayState.partial);
+    expect(payState(total: 100, paid: 100), PayState.paid);
+    expect(payState(total: 100, paid: 120), PayState.overpaid);
+    expect(payStateLabel(PayState.paid), 'خلص واتدفع');
+    expect(payStateLabel(PayState.partial), 'دفع جزء');
+    expect(payStateLabel(PayState.unpaid), 'لسه');
+  });
 }

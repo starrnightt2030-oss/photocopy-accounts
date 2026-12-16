@@ -13,6 +13,8 @@ class ShopSummary {
   final int copies;
   const ShopSummary(this.cost, this.paid, this.copies);
   int get due => cost - paid;
+  PayState get state => payState(total: cost, paid: paid);
+  bool get settled => due <= 0;
 }
 
 class DashboardStats {
@@ -130,10 +132,28 @@ class AppStore extends ChangeNotifier {
     return ShopSummary(cost, paid, copies);
   }
 
+  /// Total paper sheets printed for a subject (sheets per copy × copies).
+  int subjectPrintedSheets(int subjectId) =>
+      batches.where((b) => b.subjectId == subjectId).fold(0, (a, b) => a + b.sheets * b.copies);
+
   /// Subjects that have batches printed at [shopId].
   List<Subject> subjectsAtShop(int shopId) {
     final ids = batches.where((b) => b.printShopId == shopId).map((b) => b.subjectId).toSet();
     return subjects.where((s) => ids.contains(s.id)).toList();
+  }
+
+  /// Subjects of one teacher that have batches printed at [shopId].
+  List<Subject> subjectsAtShopForTeacher(int shopId, int teacherId) =>
+      subjectsAtShop(shopId).where((s) => s.teacherId == teacherId).toList();
+
+  /// One teacher's whole account with one print shop, separate from other teachers.
+  ShopSummary shopSummaryForTeacher(int shopId, int teacherId) =>
+      shopSummary(shopId, subjectIds: {for (final s in subjectsAtShopForTeacher(shopId, teacherId)) s.id!});
+
+  /// Whether every batch of [subjectId] sent to [shopId] has been received.
+  bool allReceivedAtShop(int shopId, int subjectId) {
+    final list = batches.where((b) => b.printShopId == shopId && b.subjectId == subjectId).toList();
+    return list.isNotEmpty && list.every((b) => b.stage.index >= BatchStage.received.index);
   }
 
   /// Batches sent to the shop and not yet received.
@@ -376,8 +396,20 @@ class AppStore extends ChangeNotifier {
 
   /// Pays a shop for several subjects at once, oldest subject first.
   Future<void> payShop(int shopId, int amount, DateTime date, {String note = ''}) async {
-    final dues = <({int subjectId, int due})>[];
     final subs = subjectsAtShop(shopId)..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    await _payShopSubjects(shopId, subs, amount, date, note: note);
+  }
+
+  /// Pays the shop for one teacher only. The amount is spent on that
+  /// teacher's subjects at this shop, oldest first, so every teacher keeps
+  /// a separate account with the shop.
+  Future<void> payShopForTeacher(int shopId, int teacherId, int amount, DateTime date, {String note = ''}) async {
+    final subs = subjectsAtShopForTeacher(shopId, teacherId)..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    await _payShopSubjects(shopId, subs, amount, date, note: note);
+  }
+
+  Future<void> _payShopSubjects(int shopId, List<Subject> subs, int amount, DateTime date, {String note = ''}) async {
+    final dues = <({int subjectId, int due})>[];
     for (final s in subs) {
       dues.add((subjectId: s.id!, due: shopSummary(shopId, subjectIds: {s.id!}).due));
     }
@@ -390,6 +422,7 @@ class AppStore extends ChangeNotifier {
       alloc[lastKey] = alloc[lastKey]! + amount - allocated;
     }
     for (final e in alloc.entries) {
+      if (e.value <= 0) continue;
       await addPayment(Payment(party: PaymentParty.shop, subjectId: e.key, printShopId: shopId, amount: e.value, date: date, note: note));
     }
   }

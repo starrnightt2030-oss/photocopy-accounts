@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/format.dart';
 import '../../core/money.dart';
 import '../../core/theme.dart';
+import '../../data/calc.dart';
 import '../../data/models.dart';
 import '../../data/store.dart';
 import '../../services/report_service.dart';
@@ -275,6 +276,8 @@ class StatementView extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = statement;
     const small = TextStyle(fontSize: 10.5, color: AppColors.muted);
+    const headStyle = TextStyle(fontSize: 11, fontWeight: FontWeight.w600);
+    const cellStyle = TextStyle(fontSize: 11);
     final hasLogo = st.logoPath.isNotEmpty && File(st.logoPath).existsSync();
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
@@ -301,25 +304,32 @@ class StatementView extends StatelessWidget {
               ]),
             ),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              const Text('كشف حساب', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.navy)),
+              Text(st.forShop ? 'كشف حساب المطبعة' : 'كشف حساب', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.navy)),
               Text(longDate(st.date), style: small),
             ]),
           ]),
         ),
         const SizedBox(height: 12),
         Row(children: [
-          const Text('السادة / ', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+          Text(st.forShop ? 'المطبعة / ' : 'السادة / ', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
           Expanded(child: Text(st.partyName, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700))),
-          Text(st.scope, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+          if (st.teacherName.isEmpty) Text(st.scope, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
         ]),
+        if (st.teacherName.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(st.scope, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.blueDeep)),
+          ),
         const SizedBox(height: 10),
         Container(
           color: AppColors.ground,
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
           child: Row(children: [
-            const Expanded(child: Text('البند', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600))),
-            const SizedBox(width: 40, child: Text('نسخ', textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600))),
-            SizedBox(width: 70, child: Text(st.forShop ? 'التكلفة' : 'المبلغ', textAlign: TextAlign.left, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600))),
+            const Expanded(child: Text('البند', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600))),
+            SizedBox(width: 28, child: Text('ورق', textAlign: TextAlign.center, style: headStyle)),
+            SizedBox(width: 56, child: Text(st.forShop ? 'سعر التكلفة' : 'سعر البيع', textAlign: TextAlign.center, style: headStyle)),
+            SizedBox(width: 28, child: Text('نسخ', textAlign: TextAlign.center, style: headStyle)),
+            SizedBox(width: 62, child: Text('الإجمالي', textAlign: TextAlign.left, style: headStyle)),
           ]),
         ),
         for (final r in st.rows)
@@ -329,8 +339,8 @@ class StatementView extends StatelessWidget {
             child: Row(children: [
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(r.title, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                  Text(r.detail, style: small),
+                  Text(r.title, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                  Text('سعر النسخة ${Money.format(r.copyPrice)} ج · ${r.detail}', style: small),
                   if (r.status.isNotEmpty)
                     Text(r.status,
                         style: TextStyle(
@@ -340,10 +350,23 @@ class StatementView extends StatelessWidget {
                         )),
                 ]),
               ),
-              SizedBox(width: 40, child: Text('${r.copies}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5))),
-              SizedBox(width: 70, child: Text(Money.format(r.amount), textAlign: TextAlign.left, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600))),
+              SizedBox(width: 28, child: Text('${r.sheets}', textAlign: TextAlign.center, style: cellStyle)),
+              SizedBox(width: 56, child: Text(Money.price(r.unitPrice), textAlign: TextAlign.center, style: cellStyle.copyWith(fontWeight: FontWeight.w600))),
+              SizedBox(width: 28, child: Text('${r.copies}', textAlign: TextAlign.center, style: cellStyle)),
+              SizedBox(width: 62, child: Text(Money.format(r.amount), textAlign: TextAlign.left, style: cellStyle.copyWith(fontWeight: FontWeight.w600))),
             ]),
           ),
+        Container(
+          color: AppColors.ground,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+          child: Row(children: [
+            Expanded(
+              child: Text('الإجمالي العام · ${st.copies} نسخة · ${st.totalPrintedSheets} ورقة مطبوعة',
+                  style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700)),
+            ),
+            SizedBox(width: 62, child: Text(Money.format(st.total), textAlign: TextAlign.left, style: cellStyle.copyWith(fontWeight: FontWeight.w700))),
+          ]),
+        ),
         if (st.payments.isNotEmpty) ...[
           const SizedBox(height: 12),
           const Text('المدفوعات', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
@@ -366,10 +389,11 @@ class StatementView extends StatelessWidget {
             _Count('اتصور', st.copies),
             _Count(st.forShop ? 'استلمته' : 'اتسلم', st.forShop ? st.copiesReceived : st.copiesDelivered),
             _Count(st.forShop ? 'لسه في المطبعة' : 'لسه متسلمش', st.forShop ? st.copiesAtShop : st.copies - st.copiesDelivered),
+            _Count('ورق مطبوع', st.totalPrintedSheets, unit: 'ورقة'),
           ]),
         ),
         const SizedBox(height: 8),
-        _Sum('الإجمالي (${st.copies} نسخة)', '${Money.format(st.total)} ج.م'),
+        _Sum('الإجمالي العام (${st.copies} نسخة · ${st.totalPrintedSheets} ورقة)', '${Money.format(st.total)} ج.م'),
         _Sum('المدفوع', '${Money.format(st.paid)} ج.م', color: AppColors.green),
         const SizedBox(height: 6),
         Container(
@@ -406,13 +430,14 @@ class _Sum extends StatelessWidget {
 class _Count extends StatelessWidget {
   final String label;
   final int value;
-  const _Count(this.label, this.value);
+  final String unit;
+  const _Count(this.label, this.value, {this.unit = 'نسخة'});
 
   @override
   Widget build(BuildContext context) => Expanded(
         child: Column(children: [
           Text('$value', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-          Text('$label (نسخة)', style: const TextStyle(fontSize: 10, color: AppColors.muted)),
+          Text('$label ($unit)', textAlign: TextAlign.center, style: const TextStyle(fontSize: 9.5, color: AppColors.muted)),
         ]),
       );
 }
@@ -431,6 +456,12 @@ class _GroupTable extends StatelessWidget {
     Widget line(String a, String b, int copies, int total, int paid, {bool bold = false}) {
       final st = bold ? head : cell;
       final rem = total - paid;
+      final state = payState(total: total, paid: paid);
+      final stateColor = switch (state) {
+        PayState.paid || PayState.overpaid => AppColors.green,
+        PayState.partial => AppColors.orangeInk,
+        PayState.unpaid => AppColors.red,
+      };
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
         decoration: BoxDecoration(
@@ -441,7 +472,14 @@ class _GroupTable extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(a, style: st.copyWith(fontWeight: FontWeight.w600)),
-              if (b.isNotEmpty) Text(b, style: const TextStyle(fontSize: 9.5, color: AppColors.muted)),
+              if (b.isNotEmpty || !bold)
+                Row(children: [
+                  if (b.isNotEmpty) Flexible(child: Text(b, style: const TextStyle(fontSize: 9.5, color: AppColors.muted))),
+                  if (!bold) ...[
+                    if (b.isNotEmpty) const Text(' · ', style: TextStyle(fontSize: 9.5, color: AppColors.muted)),
+                    Text(payStateLabel(state), style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: stateColor)),
+                  ],
+                ]),
             ]),
           ),
           num('$copies', style: st, w: 34),
@@ -465,13 +503,13 @@ class _GroupTable extends StatelessWidget {
         child: Row(children: [
           const Expanded(child: Text('البند', style: head)),
           num('نسخ', style: head, w: 34),
-          num('الحساب', style: head),
+          num('الإجمالي', style: head),
           num('اتدفع', style: head),
           num('الباقي', style: head),
         ]),
       ),
       for (final g in groups) line(g.title, g.subtitle, g.copies, g.total, g.paid),
-      line('الإجمالي', '', copies, total, paid, bold: true),
+      line('الإجمالي العام', '', copies, total, paid, bold: true),
     ]);
   }
 }

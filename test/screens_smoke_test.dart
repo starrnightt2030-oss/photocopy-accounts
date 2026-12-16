@@ -142,6 +142,7 @@ void main() {
     await pump(tester, const PrintShopScreen());
     expect(find.text('عليك للمطبعة'), findsOneWidget);
     expect(find.text('حساب كل مدرس'), findsOneWidget);
+    expect(find.text('دفع جزء'), findsWidgets); // part paid, clearly labelled
     await tester.scrollUntilVisible(find.text('−1,000'), 200, scrollable: find.byType(Scrollable).last);
     expect(find.text('−1,000'), findsOneWidget); // the shop payment in the history
   });
@@ -154,14 +155,61 @@ void main() {
     // 120 copies × 40 × (0.50 − 0.35) = 720 ; extra 30 copies = 180
     expect(find.text('900 ج.م'), findsWidgets);
     expect(find.text('فيزياء · 3 ثانوي'), findsWidgets);
+    expect(find.text('الإجمالي العام'), findsOneWidget);
+    // cost 2,100 ج and selling price 3,000 ج for the whole account
+    expect(find.text('2,100 ج.م'), findsWidgets);
+    expect(find.text('3,000 ج.م'), findsWidgets);
+    expect(find.text('سعر التكلفة'), findsWidgets);
+    expect(find.text('سعر البيع'), findsWidgets);
+    // The teacher summary is built with the same cost / selling / profit columns.
+    expect(find.text('الأرباح حسب المدرس'), findsOneWidget);
+    expect(find.text('أ. محمود عبد الحليم'), findsWidgets);
   });
 
   testWidgets('print shop report per teacher shows status and copies', (tester) async {
     await pump(tester, ReportsScreen(initialShopId: store.shops.first.id, initialShopTeacherId: teacherId));
-    expect(find.text('كشف حساب المطبعة'), findsOneWidget);
+    expect(find.text('كشف حساب المطبعة'), findsWidgets);
     expect(find.textContaining('لسه في المطبعة'), findsWidgets);
     expect(find.text('150'), findsWidgets); // copies printed
+    expect(find.text('150'), findsWidgets); // copies
     expect(find.text('1,000 ج.م'), findsWidgets); // paid to the shop
+    // Cost-price columns and the paper total: 120×40 + 30×40 = 6,000 sheets at 0.35 / 0.50.
+    expect(find.text('سعر التكلفة'), findsOneWidget);
+    expect(find.text('ورق'), findsOneWidget);
+    expect(find.textContaining('6000 ورقة مطبوعة'), findsWidgets);
+    expect(find.text('2,100 ج.م'), findsWidgets); // total cost (1,680 + 420)
+  });
+
+  testWidgets('profits report previews the paper with total and save buttons', (tester) async {
+    await pump(tester, const ProfitsReportScreen());
+    expect(find.text('حفظ صورة'), findsOneWidget);
+    expect(find.text('PDF'), findsOneWidget);
+    expect(find.text('طباعة'), findsOneWidget);
+    expect(find.text('الأرباح حسب المادة'), findsOneWidget);
+    expect(find.text('الأرباح حسب المدرس'), findsOneWidget);
+    expect(find.text('إجمالي سعر التكلفة'), findsOneWidget);
+    expect(find.text('إجمالي سعر البيع (150 نسخة)'), findsOneWidget);
+    expect(find.textContaining('الإجمالي العام'), findsWidgets);
+  });
+
+  testWidgets('combined print shop report breaks down by teacher and by subject', (tester) async {
+    final shop = store.shops.first.id!;
+    final t2 = await store.addTeacher('أ. سامي');
+    final s2 = await store.addSubject(t2.id!, 'كيمياء', '3 ثانوي');
+    final now = DateTime.now();
+    await store.addBatch(Batch(
+      subjectId: s2.id!, printShopId: shop, kind: BatchKind.base, sheets: 10, copies: 20,
+      sellPrice: 60, costPrice: 40, orderedAt: now.subtract(const Duration(days: 2)),
+    ));
+    await pump(tester, ReportsScreen(initialShopId: shop));
+    expect(find.text('كشف حساب المطبعة'), findsWidgets);
+    expect(find.text('ملخص حسب المدرس'), findsOneWidget);
+    expect(find.text('ملخص حسب المادة'), findsOneWidget);
+    expect(find.text('أ. محمود عبد الحليم'), findsWidgets);
+    expect(find.text('أ. سامي'), findsWidgets);
+    expect(find.textContaining('دفع جزء'), findsWidgets);
+    // Old batches (1,680 + 420) + new chemistry batch (10 × 20 × 0.40 = 80) = 2,180 ج.
+    expect(find.text('2,180 ج.م'), findsWidgets);
   });
 
   testWidgets('new subject offers secondary grades only', (tester) async {

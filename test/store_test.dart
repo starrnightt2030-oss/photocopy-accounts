@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:photocopy_accounts/data/calc.dart';
 import 'package:photocopy_accounts/data/database.dart';
 import 'package:photocopy_accounts/data/models.dart';
 import 'package:photocopy_accounts/data/store.dart';
@@ -118,6 +119,49 @@ void main() {
     expect(store.profitLastMonths(now).last.$2, 12000);
     await store.deleteExpense(store.expenses.first);
     expect(store.expenses, hasLength(1));
+  });
+
+  test('each teacher has a separate account with the shop and pays separately', () async {
+    final shopId = store.shops.first.id!;
+    final t1 = await store.addTeacher('أ. محمود');
+    final t2 = await store.addTeacher('أ. سامي');
+    final s1 = await store.addSubject(t1.id!, 'فيزياء', '3 ثانوي');
+    final s2 = await store.addSubject(t2.id!, 'كيمياء', '3 ثانوي');
+    // Physics: 100 copies × 10 sheets × 0.35 = 350 ج. Chemistry: 100 × 10 × 0.70 = 700 ج.
+    final b1 = await store.addBatch(Batch(
+      subjectId: s1.id!, printShopId: shopId, kind: BatchKind.base, sheets: 10, copies: 100,
+      sellPrice: 50, costPrice: 35, orderedAt: DateTime(2026, 12, 1),
+    ));
+    await store.addBatch(Batch(
+      subjectId: s2.id!, printShopId: shopId, kind: BatchKind.base, sheets: 10, copies: 100,
+      sellPrice: 100, costPrice: 70, orderedAt: DateTime(2026, 12, 1),
+    ));
+    expect(store.allReceivedAtShop(shopId, s1.id!), isFalse);
+    await store.setBatchStage(b1, BatchStage.delivered, when: DateTime(2026, 12, 2));
+    expect(store.allReceivedAtShop(shopId, s1.id!), isTrue);
+    expect(store.subjectsAtShopForTeacher(shopId, t1.id!).map((s) => s.id), [s1.id]);
+    expect(store.subjectsAtShopForTeacher(shopId, t2.id!).map((s) => s.id), [s2.id]);
+
+    await store.payShopForTeacher(shopId, t1.id!, 2000, DateTime(2026, 12, 3));
+    var m1 = store.shopSummaryForTeacher(shopId, t1.id!);
+    var m2 = store.shopSummaryForTeacher(shopId, t2.id!);
+    expect(m1.cost, 35000);
+    expect(m1.paid, 2000);
+    expect(m1.due, 33000);
+    expect(m1.state, PayState.partial);
+    expect(m2.paid, 0, reason: 'another teacher is not touched');
+    expect(m2.due, 70000);
+    expect(m2.state, PayState.unpaid);
+    expect(store.shopSummary(shopId).due, 103000);
+
+    await store.payShopForTeacher(shopId, t1.id!, 33000, DateTime(2026, 12, 4));
+    m1 = store.shopSummaryForTeacher(shopId, t1.id!);
+    m2 = store.shopSummaryForTeacher(shopId, t2.id!);
+    expect(m1.due, 0);
+    expect(m1.state, PayState.paid);
+    expect(m2.due, 70000);
+    expect(store.subject(s1.id!)!.closed, isFalse, reason: 'teacher still owes their own bill');
+    expect(store.payments.where((p) => p.party == PaymentParty.shop && p.subjectId == s2.id), isEmpty);
   });
 
   test('a version 1 database gets the expenses table on open', () async {

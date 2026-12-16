@@ -16,6 +16,7 @@ import '../../core/theme.dart';
 import '../../data/calc.dart';
 import '../../data/models.dart';
 import '../../data/store.dart';
+import '../../services/gallery_service.dart';
 import '../../services/report_service.dart';
 import '../../services/settings.dart';
 import '../widgets/common.dart';
@@ -51,9 +52,27 @@ class SubjectProfit {
   int get perCopy => sum.copies == 0 ? 0 : (net / sum.copies).round();
 }
 
+/// Profit of one teacher across all their subjects: total cost price,
+/// total selling price, profit, and net after their transport expenses.
+class TeacherProfit {
+  final int teacherId;
+  final String name;
+  final List<SubjectProfit> subjects;
+  const TeacherProfit({required this.teacherId, required this.name, required this.subjects});
+
+  int get copies => subjects.fold(0, (a, p) => a + p.sum.copies);
+  int get billed => subjects.fold(0, (a, p) => a + p.sum.billed);
+  int get cost => subjects.fold(0, (a, p) => a + p.sum.cost);
+  int get gross => billed - cost;
+  int get transport => subjects.fold(0, (a, p) => a + p.transport);
+  int get net => gross - transport;
+  double get margin => billed == 0 ? 0 : net * 100 / billed;
+}
+
 /// All the numbers the profits screen and its report show.
 class ProfitsData {
   final List<SubjectProfit> subjects; // highest net first
+  final List<TeacherProfit> teachers; // highest net first
   final int billed;
   final int cost;
   final int transport; // all transport expenses
@@ -65,6 +84,7 @@ class ProfitsData {
 
   const ProfitsData({
     required this.subjects,
+    required this.teachers,
     required this.billed,
     required this.cost,
     required this.transport,
@@ -88,10 +108,23 @@ class ProfitsData {
         if (store.summary(s.id!).batchCount > 0)
           SubjectProfit(s, store.teacher(s.teacherId)?.name ?? '', store.summary(s.id!), store.expensesOf(s.id!)),
     ]..sort((a, b) => b.net.compareTo(a.net));
+    final byTeacher = <int, List<SubjectProfit>>{};
+    for (final p in list) {
+      byTeacher.putIfAbsent(p.subject.teacherId, () => []).add(p);
+    }
+    final teachers = [
+      for (final e in byTeacher.entries)
+        TeacherProfit(
+          teacherId: e.key,
+          name: store.teacher(e.key)?.name ?? '',
+          subjects: e.value,
+        ),
+    ]..sort((a, b) => b.net.compareTo(a.net));
     final transport = store.expensesTotal();
     final tied = store.expenses.where((e) => e.subjectId != null && store.subject(e.subjectId!) != null).fold(0, (a, e) => a + e.amount);
     return ProfitsData(
       subjects: list,
+      teachers: teachers,
       billed: list.fold(0, (a, r) => a + r.sum.billed),
       cost: list.fold(0, (a, r) => a + r.sum.cost),
       transport: transport,
@@ -172,6 +205,15 @@ class ProfitsScreen extends StatelessWidget {
                   _Kpi('مكسب النسخة', moneyOrHidden(context, d.perCopy), 'في المتوسط بعد المواصلات', AppColors.orangeTint, AppColors.orangeInk),
                 ],
               ),
+              const SizedBox(height: 12),
+              _GrandTotalCard(d: d),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfitsReportScreen())),
+                icon: const Icon(Icons.receipt_long_outlined, size: 19),
+                label: const Text('تقرير الأرباح — طباعة أو حفظ كصورة'),
+              ),
               if (d.best != null) ...[
                 const SizedBox(height: 18),
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -189,6 +231,13 @@ class ProfitsScreen extends StatelessWidget {
               const SizedBox(height: 18),
               _TransportCard(d: d),
               const SizedBox(height: 18),
+              const SectionTitle('الأرباح حسب المدرس'),
+              const SizedBox(height: 6),
+              if (d.teachers.isEmpty)
+                const AppCard(child: Text('لسه مفيش مواد ليها دفعات.', style: TextStyle(color: AppColors.muted)))
+              else
+                for (final t in d.teachers) Padding(padding: const EdgeInsets.only(bottom: 10), child: _TeacherProfitCard(t: t)),
+              const SizedBox(height: 8),
               const SectionTitle('تفاصيل كل مادة'),
               const SizedBox(height: 6),
               if (d.subjects.isEmpty)
@@ -241,6 +290,95 @@ class _Kpi extends StatelessWidget {
           Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: ink)),
         ]),
       );
+}
+
+class _GrandTotalCard extends StatelessWidget {
+  final ProfitsData d;
+  const _GrandTotalCard({required this.d});
+
+  @override
+  Widget build(BuildContext context) {
+    String m(int v) => moneyOrHidden(context, v, currency: false);
+    Widget row(String label, String value, {Color? color, bool bold = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(children: [
+            Expanded(
+              child: Text(label,
+                  style: TextStyle(
+                      fontSize: 12.5, fontWeight: bold ? FontWeight.w700 : FontWeight.w500, color: AppColors.inkSoft)),
+            ),
+            Text(value, style: TextStyle(fontSize: 13, fontWeight: bold ? FontWeight.w700 : FontWeight.w600, color: color)),
+          ]),
+        );
+    return AppCard(
+      radius: 24,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(color: AppColors.tealTint, borderRadius: BorderRadius.circular(12)),
+            child: const Icon(Icons.summarize_outlined, color: AppColors.tealDeep, size: 20),
+          ),
+          const SizedBox(width: 10),
+          const Expanded(child: Text('الإجمالي العام', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600))),
+          Text('${d.copies} نسخة', style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
+        ]),
+        const SizedBox(height: 8),
+        row('إجمالي سعر التكلفة (المطبعة)', '${m(d.cost)} ج.م'),
+        row('إجمالي سعر البيع (حساب المدرسين)', '${m(d.billed)} ج.م', color: AppColors.blueDeep),
+        const Divider(height: 16, color: AppColors.lineSoft),
+        row('إجمالي المكسب قبل المواصلات', '${m(d.gross)} ج.م', color: AppColors.green, bold: true),
+        row('مصاريف المواصلات', '− ${m(d.transport)} ج.م', color: AppColors.red),
+        const SizedBox(height: 4),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(color: AppColors.navy, borderRadius: BorderRadius.circular(14)),
+          child: Row(children: [
+            const Expanded(child: Text('صافي المكسب النهائي', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
+            Text('${m(d.net)} ج.م', style: const TextStyle(color: AppColors.teal, fontSize: 18, fontWeight: FontWeight.w700)),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class _TeacherProfitCard extends StatelessWidget {
+  final TeacherProfit t;
+  const _TeacherProfitCard({required this.t});
+
+  @override
+  Widget build(BuildContext context) {
+    String m(int v) => moneyOrHidden(context, v, currency: false);
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          InitialAvatar(t.name, size: 36),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+              Text('${t.subjects.length} ${t.subjects.length == 1 ? 'مادة' : 'مواد'} · ${t.copies} نسخة',
+                  style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
+            ]),
+          ),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            MoneyText(t.net, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: t.net >= 0 ? AppColors.green : AppColors.red)),
+            const Text('صافي المكسب', style: TextStyle(fontSize: 10.5, color: AppColors.muted)),
+          ]),
+        ]),
+        const SizedBox(height: 8),
+        Row(children: [
+          _Cell('سعر التكلفة', m(t.cost)),
+          _Cell('سعر البيع', m(t.billed)),
+          _Cell('المكسب', m(t.gross)),
+        ]),
+      ]),
+    );
+  }
 }
 
 class _Rank extends StatelessWidget {
@@ -494,19 +632,20 @@ class _SubjectCard extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(p.subject.title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
-              Text(p.teacher, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+              Text('${p.teacher} · ${p.sum.copies} نسخة · هامش ${_pct(p.margin)}',
+                  style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
             ]),
           ),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
             MoneyText(p.net, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: p.net >= 0 ? AppColors.green : AppColors.red)),
-            Text('هامش ${_pct(p.margin)}', style: const TextStyle(fontSize: 11, color: AppColors.inkSoft)),
+            const Text('صافي المكسب', style: TextStyle(fontSize: 10.5, color: AppColors.muted)),
           ]),
         ]),
         const SizedBox(height: 10),
         Row(children: [
-          _Cell('نسخ', '${p.sum.copies}'),
-          _Cell('الحساب', m(p.sum.billed)),
-          _Cell('التكلفة', m(p.sum.cost)),
+          _Cell('سعر التكلفة', m(p.sum.cost)),
+          _Cell('سعر البيع', m(p.sum.billed)),
+          _Cell('المكسب', m(p.gross)),
         ]),
         const SizedBox(height: 6),
         Row(children: [
@@ -574,6 +713,12 @@ class _ProfitsReportScreenState extends State<ProfitsReportScreen> {
     return doc.save();
   }
 
+  Future<void> _saveImage(String name) async {
+    final png = await _png();
+    await GalleryService.saveImage(png, name);
+    if (mounted) showMessage(context, 'اتحفظت الصورة في الاستوديو — ألبوم Printora');
+  }
+
   Future<void> _run(Future<void> Function() task) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -602,7 +747,8 @@ class _ProfitsReportScreenState extends State<ProfitsReportScreen> {
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
           decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: AppColors.line))),
           child: Row(children: [
-            _Btn(Icons.image_outlined, 'صورة', true, () => _run(() async {
+            _Btn(Icons.download_outlined, 'حفظ صورة', true, () => _run(() => _saveImage(name))),
+            _Btn(Icons.share_outlined, 'مشاركة', false, () => _run(() async {
                   final f = await StatementPdf.saveTemp(await _png(), '$name.png');
                   await SharePlus.instance.share(ShareParams(files: [XFile(f.path)]));
                 })),
@@ -660,9 +806,16 @@ class _ProfitsPaper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const small = TextStyle(fontSize: 10.5, color: AppColors.muted);
-    const head = TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700);
-    const cell = TextStyle(fontSize: 10.5);
-    Widget num(String t, {TextStyle style = cell, double w = 50}) => SizedBox(width: w, child: Text(t, textAlign: TextAlign.left, style: style));
+    const head = TextStyle(fontSize: 10, fontWeight: FontWeight.w700);
+    const cell = TextStyle(fontSize: 10);
+    Widget num(String t, {TextStyle style = cell, double w = 44}) => SizedBox(
+          width: w,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(t, style: style),
+          ),
+        );
     final now = DateTime.now();
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
@@ -692,10 +845,10 @@ class _ProfitsPaper extends StatelessWidget {
           _PaperBox('مكسب ${monthName(now.month)}', Money.format(d.monthNet), AppColors.tealDeep),
         ]),
         const SizedBox(height: 10),
-        _Line('حساب المدرسين (${d.copies} نسخة)', Money.format(d.billed)),
-        _Line('تكلفة المطبعة', '− ${Money.format(d.cost)}'),
-        _Line('المكسب قبل المواصلات', Money.format(d.gross), bold: true),
-        _Line('مصاريف المواصلات', '− ${Money.format(d.transport)}', color: AppColors.red),
+        _Line('إجمالي سعر البيع (${d.copies} نسخة)', '${Money.format(d.billed)} ج.م'),
+        _Line('إجمالي سعر التكلفة', '${Money.format(d.cost)} ج.م'),
+        _Line('إجمالي المكسب قبل المواصلات', '${Money.format(d.gross)} ج.م', bold: true, color: AppColors.green),
+        _Line('مصاريف المواصلات', '− ${Money.format(d.transport)} ج.م', color: AppColors.red),
         _Line('صافي المكسب', '${Money.format(d.net)} ج.م', bold: true, color: AppColors.green),
         if (d.best != null) ...[
           const SizedBox(height: 8),
@@ -705,18 +858,17 @@ class _ProfitsPaper extends StatelessWidget {
                 style: const TextStyle(fontSize: 11, color: AppColors.orangeInk, fontWeight: FontWeight.w600)),
         ],
         const SizedBox(height: 12),
-        const Text('المكسب حسب المادة', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+        const Text('الأرباح حسب المادة', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
         Container(
           color: AppColors.ground,
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
           child: Row(children: [
-            const Expanded(child: Text('المادة', style: head)),
-            num('نسخ', style: head, w: 34),
-            num('الحساب', style: head),
+            const Expanded(child: Text('المادة / المدرس', style: head)),
             num('التكلفة', style: head),
-            num('نقل', style: head, w: 38),
-            num('الصافي', style: head),
+            num('البيع', style: head),
+            num('المكسب', style: head),
+            num('الصافي', style: head, w: 48),
           ]),
         ),
         for (final p in d.subjects)
@@ -727,24 +879,73 @@ class _ProfitsPaper extends StatelessWidget {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(p.subject.title, style: cell.copyWith(fontWeight: FontWeight.w600)),
-                  Text('${p.teacher} · هامش ${_pct(p.margin)}', style: const TextStyle(fontSize: 9.5, color: AppColors.muted)),
+                  Text('${p.teacher} · ${p.sum.copies} نسخة · نقل ${Money.format(p.transport)}',
+                      style: const TextStyle(fontSize: 9, color: AppColors.muted)),
                 ]),
               ),
-              num('${p.sum.copies}', w: 34),
-              num(Money.format(p.sum.billed)),
               num(Money.format(p.sum.cost)),
-              num(Money.format(p.transport), w: 38),
-              num(Money.format(p.net), style: cell.copyWith(fontWeight: FontWeight.w700, color: p.net >= 0 ? AppColors.green : AppColors.red)),
+              num(Money.format(p.sum.billed)),
+              num(Money.format(p.gross), style: cell.copyWith(fontWeight: FontWeight.w700, color: p.gross >= 0 ? AppColors.green : AppColors.red)),
+              num(Money.format(p.net), style: cell.copyWith(fontWeight: FontWeight.w700, color: p.net >= 0 ? AppColors.green : AppColors.red), w: 48),
             ]),
           ),
         if (d.generalTransport > 0)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.lineSoft))),
             child: Row(children: [
-              const Expanded(child: Text('مواصلات عامة', style: cell)),
-              num('− ${Money.format(d.generalTransport)}', style: cell.copyWith(color: AppColors.red), w: 80),
+              const Expanded(child: Text('مواصلات عامة', style: TextStyle(fontSize: 10, color: AppColors.muted))),
+              num(''),
+              num(''),
+              num(''),
+              num('− ${Money.format(d.generalTransport)}', style: cell.copyWith(color: AppColors.red), w: 48),
             ]),
           ),
+        Container(
+          color: AppColors.ground,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          child: Row(children: [
+            Expanded(child: Text('الإجمالي العام · ${d.copies} نسخة', style: cell.copyWith(fontWeight: FontWeight.w700))),
+            num(Money.format(d.cost), style: head),
+            num(Money.format(d.billed), style: head),
+            num(Money.format(d.gross), style: head.copyWith(color: AppColors.green)),
+            num(Money.format(d.net), style: head.copyWith(color: AppColors.green), w: 48),
+          ]),
+        ),
+        if (d.teachers.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          const Text('الأرباح حسب المدرس', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Container(
+            color: AppColors.ground,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            child: Row(children: [
+              const Expanded(child: Text('المدرس', style: head)),
+              num('التكلفة', style: head),
+              num('البيع', style: head),
+              num('المكسب', style: head),
+              num('الصافي', style: head, w: 48),
+            ]),
+          ),
+          for (final t in d.teachers)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+              decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.lineSoft))),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(t.name, style: cell.copyWith(fontWeight: FontWeight.w600)),
+                    Text('${t.subjects.length} ${t.subjects.length == 1 ? 'مادة' : 'مواد'} · ${t.copies} نسخة · هامش ${_pct(t.margin)}',
+                        style: const TextStyle(fontSize: 9, color: AppColors.muted)),
+                  ]),
+                ),
+                num(Money.format(t.cost)),
+                num(Money.format(t.billed)),
+                num(Money.format(t.gross), style: cell.copyWith(fontWeight: FontWeight.w700, color: t.gross >= 0 ? AppColors.green : AppColors.red)),
+                num(Money.format(t.net), style: cell.copyWith(fontWeight: FontWeight.w700, color: t.net >= 0 ? AppColors.green : AppColors.red), w: 48),
+              ]),
+            ),
+        ],
         if (d.expenses.isNotEmpty) ...[
           const SizedBox(height: 12),
           const Text('مصاريف المواصلات', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),

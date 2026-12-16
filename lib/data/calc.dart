@@ -152,6 +152,23 @@ Map<int, int> profitByMonth(Iterable<Batch> batches) {
   return out;
 }
 
+/// Where an account stands: nothing paid, part paid, paid in full, or overpaid.
+enum PayState { unpaid, partial, paid, overpaid }
+
+PayState payState({required int total, required int paid}) {
+  if (paid > total) return PayState.overpaid;
+  if (paid >= total) return PayState.paid;
+  if (paid > 0) return PayState.partial;
+  return PayState.unpaid;
+}
+
+String payStateLabel(PayState s) => switch (s) {
+      PayState.paid => 'خلص واتدفع',
+      PayState.overpaid => 'دفع زيادة',
+      PayState.partial => 'دفع جزء',
+      PayState.unpaid => 'لسه',
+    };
+
 /// Spreads an amount over subjects that still have a due balance, oldest first.
 /// Used when the user records one payment for several subjects at once.
 Map<int, int> allocatePayment(int amount, List<({int subjectId, int due})> dues) {
