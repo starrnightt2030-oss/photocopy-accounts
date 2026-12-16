@@ -129,6 +129,15 @@ void main() {
     expect(out, {2: 700, 3: 300});
   });
 
+  test('spread payment covers dues oldest first and keeps any extra on the last', () {
+    final dues = [(subjectId: 1, due: 5000), (subjectId: 2, due: 6000)];
+    expect(spreadPayment(4000, dues), {1: 4000});
+    expect(spreadPayment(8000, dues), {1: 5000, 2: 3000});
+    expect(spreadPayment(12000, dues), {1: 5000, 2: 7000});
+    expect(spreadPayment(1000, [(subjectId: 1, due: 0), (subjectId: 2, due: 0)]), {2: 1000});
+    expect(spreadPayment(1000, const []), isEmpty);
+  });
+
   test('pay state tells unpaid, part paid, paid and overpaid apart', () {
     expect(payState(total: 100, paid: 0), PayState.unpaid);
     expect(payState(total: 100, paid: 40), PayState.partial);

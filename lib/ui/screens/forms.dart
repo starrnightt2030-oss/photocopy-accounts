@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../core/format.dart';
 import '../../core/money.dart';
 import '../../core/theme.dart';
+import '../../data/calc.dart';
 import '../../data/models.dart';
 import '../../data/store.dart';
 import '../../services/sound_service.dart';
@@ -361,6 +362,187 @@ class _PaymentSheetState extends State<_PaymentSheet> {
         _gap,
         TextField(controller: _note, decoration: const InputDecoration(labelText: 'ملاحظة (كاش، فودافون كاش...)')),
       ],
+    );
+  }
+}
+
+/// Records money received from a teacher. All the teacher's subjects and their
+/// balances are shown, so one total amount can be entered and split over them.
+Future<bool?> showTeacherPaymentSheet(BuildContext context, {required int teacherId}) =>
+    showSheet<bool>(context, _TeacherPaymentSheet(teacherId: teacherId));
+
+class _TeacherPaymentSheet extends StatefulWidget {
+  final int teacherId;
+  const _TeacherPaymentSheet({required this.teacherId});
+
+  @override
+  State<_TeacherPaymentSheet> createState() => _TeacherPaymentSheetState();
+}
+
+class _TeacherPaymentSheetState extends State<_TeacherPaymentSheet> {
+  final _amount = TextEditingController();
+  final _note = TextEditingController();
+  DateTime _date = DateTime.now();
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _amount.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final value = Money.parse(_amount.text);
+    if (value == null || value <= 0) {
+      setState(() => _error = 'اكتب المبلغ صح');
+      return;
+    }
+    final store = context.read<AppStore>();
+    if (store.subjectsOf(widget.teacherId).isEmpty) {
+      setState(() => _error = 'المدرس ده ملوش مواد لسه');
+      return;
+    }
+    await store.payTeacher(widget.teacherId, value, _date, note: _note.text.trim());
+    if (!mounted) return;
+    context.read<SoundService>().play(AppSound.cash);
+    HapticFeedback.mediumImpact();
+    Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<AppStore>();
+    final name = store.teacher(widget.teacherId)?.name ?? 'المدرس';
+    final subjects = store.subjectsOf(widget.teacherId)
+      ..sort((a, b) {
+        final c = a.createdAt.compareTo(b.createdAt);
+        return c != 0 ? c : (a.id ?? 0).compareTo(b.id ?? 0);
+      });
+    final dues = <({int subjectId, int due})>[
+      for (final s in subjects) (subjectId: s.id!, due: store.summary(s.id!).teacherDue),
+    ];
+    final totalDue = store.teacherOutstanding(widget.teacherId);
+    final value = Money.parse(_amount.text) ?? 0;
+    final alloc = spreadPayment(value, dues);
+    final after = totalDue - value;
+    String hint;
+    if (value <= 0) {
+      hint = totalDue > 0 ? 'إجمالي الباقي على $name: ${Money.format(totalDue)} ج.م' : 'الحساب خالص';
+    } else if (after == 0) {
+      hint = 'كده حساب $name هيبقى صفر.';
+    } else if (after < 0) {
+      hint = 'المبلغ أكتر من الباقي بـ ${Money.format(-after)} ج.م (هيتسجل رصيد زيادة).';
+    } else {
+      hint = 'الباقي بعد الدفعة دي: ${Money.format(after)} ج.م';
+    }
+
+    return SheetForm(
+      title: '$name دفع كام؟',
+      action: 'حفظ الدفعة',
+      onSubmit: _save,
+      children: [
+        Text(
+          subjects.isEmpty
+              ? 'المدرس ده ملوش مواد لسه'
+              : 'كل شغل $name (${subjects.length} ${subjects.length == 1 ? 'مادة' : 'مواد'})${totalDue > 0 ? ' · إجمالي الباقي ${Money.format(totalDue)} ج.م' : ''}',
+          style: const TextStyle(color: AppColors.muted),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _amount,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w600),
+          decoration: InputDecoration(labelText: 'إجمالي المبلغ بالجنيه', errorText: _error, suffixText: 'ج.م'),
+        ),
+        const SizedBox(height: 10),
+        if (totalDue > 0)
+          Row(children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => _amount.text = Money.format(totalDue).replaceAll(',', ''),
+                child: Text('كل الباقي (${Money.format(totalDue)})', maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => _amount.text = Money.format((totalDue / 2).round()).replaceAll(',', ''),
+                child: const Text('نص الباقي'),
+              ),
+            ),
+          ]),
+        const SizedBox(height: 8),
+        Text(hint, style: TextStyle(color: after < 0 && value > 0 ? AppColors.orangeInk : AppColors.inkSoft)),
+        if (subjects.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text('توزيع الدفعة على مواد $name من الأقدم للأحدث',
+              style: const TextStyle(color: AppColors.muted, fontSize: 12.5)),
+          const SizedBox(height: 6),
+          Container(
+            decoration: BoxDecoration(color: AppColors.ground, borderRadius: BorderRadius.circular(16)),
+            child: Column(children: [
+              for (var i = 0; i < subjects.length; i++) ...[
+                if (i > 0) const Divider(height: 1, color: AppColors.lineSoft),
+                _SubjectDueRow(title: subjects[i].title, due: dues[i].due, part: alloc[subjects[i].id] ?? 0),
+              ],
+            ]),
+          ),
+        ],
+        _gap,
+        DateField(label: 'التاريخ', value: _date, onChanged: (d) => setState(() => _date = d)),
+        _gap,
+        TextField(controller: _note, decoration: const InputDecoration(labelText: 'ملاحظة (كاش، فودافون كاش...)')),
+      ],
+    );
+  }
+}
+
+/// One subject inside the teacher payment sheet: what is due and how much of
+/// the entered amount will go to it.
+class _SubjectDueRow extends StatelessWidget {
+  final String title;
+  final int due;
+  final int part;
+  const _SubjectDueRow({required this.title, required this.due, required this.part});
+
+  @override
+  Widget build(BuildContext context) {
+    final String status;
+    final Color color;
+    if (due > 0) {
+      status = 'عليه ${Money.format(due)} ج.م';
+      color = AppColors.red;
+    } else if (due < 0) {
+      status = 'ليه رصيد ${Money.format(-due)} ج.م';
+      color = AppColors.green;
+    } else {
+      status = 'خالص';
+      color = AppColors.green;
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            Text(status, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: color)),
+          ]),
+        ),
+        if (part > 0)
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text('− ${Money.format(part)} ج.م', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.green)),
+            Text(part >= due && due > 0 ? 'هيبقى خالص' : 'من الدفعة', style: const TextStyle(fontSize: 10.5, color: AppColors.muted)),
+          ]),
+      ]),
     );
   }
 }

@@ -9,6 +9,7 @@ import '../../data/models.dart';
 import '../../data/store.dart';
 import '../../services/sound_service.dart';
 import '../widgets/common.dart';
+import '../widgets/picker_sheet.dart';
 import 'add_batch_screen.dart';
 import 'forms.dart';
 import 'reports_screen.dart';
@@ -112,7 +113,7 @@ class _SubjectScreenState extends State<SubjectScreen> {
         child: SizedBox(
           width: double.infinity,
           child: FilledButton.icon(
-            onPressed: () => showPaymentSheet(context, subject: s, party: PaymentParty.teacher),
+            onPressed: () => showTeacherPaymentSheet(context, teacherId: s.teacherId),
             icon: const Icon(Icons.account_balance_wallet_outlined),
             label: const Text('تسجيل فلوس من المدرس'),
           ),
@@ -315,36 +316,42 @@ class _LedgerTab extends StatelessWidget {
   }
 }
 
-/// Quick "تحصيل فلوس" from the home screen: pick a subject that has a balance.
-Future<void> pickSubjectAndPay(BuildContext context) async {
+/// Quick "تحصيل فلوس" from the home screen: pick a teacher who owes money.
+/// The payment sheet brings all of that teacher's subjects so one total
+/// amount can be entered and split over them.
+Future<void> pickTeacherAndPay(BuildContext context) async {
   final store = context.read<AppStore>();
-  final owing = store.subjects.where((s) => store.summary(s.id!).teacherDue > 0).toList()
-    ..sort((a, b) => store.summary(b.id!).teacherDue.compareTo(store.summary(a.id!).teacherDue));
+  final owing = store.teachers.where((t) => store.teacherOutstanding(t.id!) > 0).toList()
+    ..sort((a, b) => store.teacherOutstanding(b.id!).compareTo(store.teacherOutstanding(a.id!)));
   if (owing.isEmpty) {
     showMessage(context, 'مفيش مدرس عليه فلوس دلوقتي');
     return;
   }
-  final picked = await showModalBottomSheet<Subject>(
-    context: context,
-    isScrollControlled: true,
-    builder: (c) => DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.6,
-      builder: (_, controller) => ListView(controller: controller, padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
-        const Padding(padding: EdgeInsets.only(bottom: 10), child: Text('مين دفع؟', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
-        for (final s in owing)
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-            leading: InitialAvatar(store.teacher(s.teacherId)?.name ?? ''),
-            title: Text(store.teacher(s.teacherId)?.name ?? ''),
-            subtitle: Text(s.title),
-            trailing: Text('${Money.format(store.summary(s.id!).teacherDue)} ج', style: const TextStyle(color: AppColors.red, fontWeight: FontWeight.w700)),
-            onTap: () => Navigator.pop(c, s),
-          ),
-      ]),
-    ),
+  final entries = <PickerEntry>[
+    for (final t in owing)
+      () {
+        final subjects = store.subjectsOf(t.id!)
+          ..sort((a, b) {
+            final c = a.createdAt.compareTo(b.createdAt);
+            return c != 0 ? c : (a.id ?? 0).compareTo(b.id ?? 0);
+          });
+        return PickerEntry(
+          id: t.id!,
+          name: t.name,
+          subtitle: '${subjects.length} ${subjects.length == 1 ? 'مادة' : 'مواد'} · ${subjects.map((s) => s.title).join('، ')}',
+          search: '${t.phone} ${subjects.map((s) => '${s.name} ${s.title}').join(' ')}',
+          due: store.teacherOutstanding(t.id!),
+        );
+      }(),
+  ];
+  final picked = await showPickerSheet(
+    context,
+    title: 'مين دفع؟ (${owing.length} ${owing.length == 1 ? 'مدرس' : 'مدرسين'})',
+    entries: entries,
+    hint: 'دور باسم المدرس أو المادة',
+    emptyText: 'مفيش مدرس بالاسم ده',
   );
   if (picked != null && context.mounted) {
-    await showPaymentSheet(context, subject: picked, party: PaymentParty.teacher);
+    await showTeacherPaymentSheet(context, teacherId: picked);
   }
 }

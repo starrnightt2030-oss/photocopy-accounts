@@ -236,7 +236,7 @@ class _QuickActions extends StatelessWidget {
     void push(Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
     final actions = [
       ('دفعة تصوير', Icons.note_add_outlined, AppColors.tealTint, AppColors.tealDeep, () => push(const AddBatchScreen())),
-      ('تحصيل فلوس', Icons.account_balance_wallet_outlined, AppColors.skyTint, AppColors.blueDeep, () => pickSubjectAndPay(context)),
+      ('تحصيل فلوس', Icons.account_balance_wallet_outlined, AppColors.skyTint, AppColors.blueDeep, () => pickTeacherAndPay(context)),
       ('استلام مطبعة', Icons.inventory_2_outlined, AppColors.purpleTint, AppColors.purple, () => HomeShell.switchTab(context, 2)),
       ('كشف حساب', Icons.query_stats_rounded, AppColors.orangeTint, AppColors.orangeInk, () => HomeShell.switchTab(context, 3)),
       ('المدرسين', Icons.people_outline, AppColors.skyTint, AppColors.blueDeep, () => HomeShell.switchTab(context, 1)),

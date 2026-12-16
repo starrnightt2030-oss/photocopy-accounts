@@ -164,6 +164,39 @@ void main() {
     expect(store.payments.where((p) => p.party == PaymentParty.shop && p.subjectId == s2.id), isEmpty);
   });
 
+  test('one teacher payment total is split over all their subjects oldest first', () async {
+    final shopId = store.shops.first.id!;
+    final t = await store.addTeacher('أ. محمود');
+    final s1 = await store.addSubject(t.id!, 'فيزياء', '3 ثانوي');
+    final s2 = await store.addSubject(t.id!, 'كيمياء', '3 ثانوي');
+    await store.addBatch(Batch(
+      subjectId: s1.id!, printShopId: shopId, kind: BatchKind.base, sheets: 10, copies: 10,
+      sellPrice: 50, costPrice: 35, orderedAt: DateTime(2026, 12, 1),
+    )); // 5,000
+    await store.addBatch(Batch(
+      subjectId: s2.id!, printShopId: shopId, kind: BatchKind.base, sheets: 10, copies: 10,
+      sellPrice: 60, costPrice: 40, orderedAt: DateTime(2026, 12, 2),
+    )); // 6,000
+    expect(store.teacherOutstanding(t.id!), 11000);
+
+    await store.payTeacher(t.id!, 8000, DateTime(2026, 12, 5), note: 'كاش');
+    expect(store.summary(s1.id!).teacherDue, 0);
+    expect(store.summary(s2.id!).teacherDue, 3000);
+    expect(store.payments.where((p) => p.party == PaymentParty.teacher && p.subjectId == s1.id).single.amount, 5000);
+    expect(store.payments.where((p) => p.party == PaymentParty.teacher && p.subjectId == s2.id).single.amount, 3000);
+    expect(store.payments.every((p) => p.note == 'كاش'), isTrue);
+
+    await store.payTeacher(t.id!, 3000, DateTime(2026, 12, 6));
+    expect(store.teacherOutstanding(t.id!), 0);
+    expect(store.teacherDue(t.id!), 0);
+
+    // Anything above the total becomes credit on the last subject.
+    await store.payTeacher(t.id!, 1000, DateTime(2026, 12, 7));
+    expect(store.summary(s1.id!).teacherDue, 0);
+    expect(store.summary(s2.id!).teacherDue, -1000);
+    expect(store.teacherOutstanding(t.id!), 0);
+  });
+
   test('a version 1 database gets the expenses table on open', () async {
     final path = inMemoryDatabasePath;
     final factory = databaseFactoryFfiNoIsolate;

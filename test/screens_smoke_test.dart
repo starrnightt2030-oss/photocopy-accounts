@@ -212,6 +212,71 @@ void main() {
     expect(find.text('2,180 ج.م'), findsWidgets);
   });
 
+  testWidgets('teacher payment sheet brings all subjects and splits a total', (tester) async {
+    final shop = store.shops.first.id!;
+    final chem = await store.addSubject(teacherId, 'كيمياء', '3 ثانوي');
+    await store.addBatch(Batch(
+      subjectId: chem.id!, printShopId: shop, kind: BatchKind.base, sheets: 10, copies: 100,
+      sellPrice: 60, costPrice: 40, orderedAt: DateTime.now(),
+    ));
+    // Physics still owes 1,500 and chemistry owes 600 -> 2,100 total.
+    expect(store.teacherOutstanding(teacherId), 210000);
+
+    await pump(tester, TeacherScreen(teacherId: teacherId));
+    await tester.tap(find.text('تسجيل فلوس من المدرس'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('دفع كام'), findsOneWidget);
+    expect(find.text('فيزياء · 3 ثانوي'), findsWidgets);
+    expect(find.text('كيمياء · 3 ثانوي'), findsWidgets);
+    expect(find.textContaining('إجمالي الباقي على أ. محمود عبد الحليم'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, '2000');
+    await tester.pumpAndSettle();
+    // Preview shows the split: 1,500 to physics and 500 to chemistry.
+    expect(find.text('− 1,500 ج.م'), findsOneWidget);
+    expect(find.text('− 500 ج.م'), findsOneWidget);
+    await tester.tap(find.text('حفظ الدفعة'));
+    await tester.pumpAndSettle();
+
+    expect(store.summary(subjectId).teacherDue, 0);
+    expect(store.summary(chem.id!).teacherDue, 10000); // 600 - 500 = 100 ج
+    expect(store.payments.where((p) => p.party == PaymentParty.teacher && p.subjectId == subjectId).map((p) => p.amount), [150000, 150000]);
+    expect(store.payments.where((p) => p.party == PaymentParty.teacher && p.subjectId == chem.id).single.amount, 50000);
+  });
+
+  testWidgets('print shop pay picker scrolls, searches and reaches every teacher', (tester) async {
+    final shop = store.shops.first.id!;
+    for (var i = 1; i <= 12; i++) {
+      final t = await store.addTeacher('أ. مدرس رقم $i');
+      final s = await store.addSubject(t.id!, 'مادة $i', '3 ثانوي');
+      await store.addBatch(Batch(
+        subjectId: s.id!, printShopId: shop, kind: BatchKind.base, sheets: 5, copies: 20 - i,
+        sellPrice: 50, costPrice: 30, orderedAt: DateTime.now().subtract(Duration(days: i)),
+      ));
+    }
+    await pump(tester, const PrintShopScreen());
+    await tester.tap(find.text('سداد لمدرس'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('سداد للمطبعة عن مين؟'), findsOneWidget);
+    expect(find.textContaining('13 مدرس'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+
+    // The list scrolls to the last teacher (smallest due).
+    await tester.drag(find.byType(ListView).last, const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(find.text('أ. مدرس رقم 12'), findsOneWidget);
+
+    // Search narrows the list to any teacher, even one far down.
+    await tester.enterText(find.byType(TextField), 'مدرس رقم 12');
+    await tester.pumpAndSettle();
+    expect(find.text('أ. مدرس رقم 12'), findsOneWidget);
+    expect(find.text('أ. مدرس رقم 11'), findsNothing);
+
+    await tester.tap(find.text('أ. مدرس رقم 12'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('سداد للمطبعة · أ. مدرس رقم 12'), findsOneWidget);
+  });
+
   testWidgets('new subject offers secondary grades only', (tester) async {
     await pump(tester, Builder(builder: (c) => Scaffold(body: Center(child: TextButton(onPressed: () => showSubjectForm(c, teacherId: teacherId), child: const Text('go'))))));
     await tester.tap(find.text('go'));

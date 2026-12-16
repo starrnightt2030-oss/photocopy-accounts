@@ -114,6 +114,13 @@ class AppStore extends ChangeNotifier {
   int teacherDue(int teacherId) =>
       subjectsOf(teacherId).fold(0, (a, s) => a + summary(s.id!).teacherDue);
 
+  /// Total a teacher still owes across all subjects (credit on one subject
+  /// does not hide what is still due on another).
+  int teacherOutstanding(int teacherId) => subjectsOf(teacherId).fold(0, (a, s) {
+        final due = summary(s.id!).teacherDue;
+        return a + (due > 0 ? due : 0);
+      });
+
   int teacherCopies(int teacherId) => subjectsOf(teacherId).fold(0, (a, s) => a + summary(s.id!).copies);
 
   ShopSummary shopSummary(int shopId, {Set<int>? subjectIds}) {
@@ -394,9 +401,32 @@ class AppStore extends ChangeNotifier {
     await _changed();
   }
 
+  /// Records money received from a teacher. One total amount is spread over
+  /// all of that teacher's subjects that still have a balance, oldest subject
+  /// first, so a teacher with several subjects can pay them all together.
+  Future<void> payTeacher(int teacherId, int amount, DateTime date, {String note = ''}) async {
+    final subs = subjectsOf(teacherId)
+      ..sort((a, b) {
+        final c = a.createdAt.compareTo(b.createdAt);
+        return c != 0 ? c : (a.id ?? 0).compareTo(b.id ?? 0);
+      });
+    final dues = <({int subjectId, int due})>[
+      for (final s in subs) (subjectId: s.id!, due: summary(s.id!).teacherDue),
+    ];
+    final alloc = spreadPayment(amount, dues);
+    for (final e in alloc.entries) {
+      if (e.value <= 0) continue;
+      await addPayment(Payment(party: PaymentParty.teacher, subjectId: e.key, amount: e.value, date: date, note: note));
+    }
+  }
+
   /// Pays a shop for several subjects at once, oldest subject first.
   Future<void> payShop(int shopId, int amount, DateTime date, {String note = ''}) async {
-    final subs = subjectsAtShop(shopId)..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final subs = subjectsAtShop(shopId)
+      ..sort((a, b) {
+        final c = a.createdAt.compareTo(b.createdAt);
+        return c != 0 ? c : (a.id ?? 0).compareTo(b.id ?? 0);
+      });
     await _payShopSubjects(shopId, subs, amount, date, note: note);
   }
 
@@ -404,7 +434,11 @@ class AppStore extends ChangeNotifier {
   /// teacher's subjects at this shop, oldest first, so every teacher keeps
   /// a separate account with the shop.
   Future<void> payShopForTeacher(int shopId, int teacherId, int amount, DateTime date, {String note = ''}) async {
-    final subs = subjectsAtShopForTeacher(shopId, teacherId)..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final subs = subjectsAtShopForTeacher(shopId, teacherId)
+      ..sort((a, b) {
+        final c = a.createdAt.compareTo(b.createdAt);
+        return c != 0 ? c : (a.id ?? 0).compareTo(b.id ?? 0);
+      });
     await _payShopSubjects(shopId, subs, amount, date, note: note);
   }
 
@@ -413,14 +447,7 @@ class AppStore extends ChangeNotifier {
     for (final s in subs) {
       dues.add((subjectId: s.id!, due: shopSummary(shopId, subjectIds: {s.id!}).due));
     }
-    var alloc = allocatePayment(amount, dues);
-    if (alloc.isEmpty && subs.isNotEmpty) alloc = {subs.last.id!: amount};
-    final allocated = alloc.values.fold(0, (a, b) => a + b);
-    if (allocated < amount && alloc.isNotEmpty) {
-      // Overpayment: keep the extra on the last subject so totals still add up.
-      final lastKey = alloc.keys.last;
-      alloc[lastKey] = alloc[lastKey]! + amount - allocated;
-    }
+    final alloc = spreadPayment(amount, dues);
     for (final e in alloc.entries) {
       if (e.value <= 0) continue;
       await addPayment(Payment(party: PaymentParty.shop, subjectId: e.key, printShopId: shopId, amount: e.value, date: date, note: note));

@@ -99,7 +99,7 @@ class _TeacherScreenState extends State<TeacherScreen> {
         ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 40),
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 110),
             children: [
               SectionTitle('المواد',
                   trailing: TextButton.icon(
@@ -146,6 +146,20 @@ class _TeacherScreenState extends State<TeacherScreen> {
           ),
         ),
       ]),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: subjects.isEmpty
+          ? null
+          : Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => showTeacherPaymentSheet(context, teacherId: teacherId),
+                  icon: const Icon(Icons.account_balance_wallet_outlined),
+                  label: const Text('تسجيل فلوس من المدرس'),
+                ),
+              ),
+            ),
     );
   }
 }

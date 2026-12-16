@@ -9,6 +9,7 @@ import '../../data/models.dart';
 import '../../data/store.dart';
 import '../../services/sound_service.dart';
 import '../widgets/common.dart';
+import '../widgets/picker_sheet.dart';
 import 'forms.dart';
 import 'reports_screen.dart';
 import 'subject_screen.dart';
@@ -55,7 +56,10 @@ class _PrintShopScreenState extends State<PrintShopScreen> {
         sum: store.shopSummary(shopId, subjectIds: {for (final s in mine) s.id!}),
       ));
     }
-    rows.sort((a, b) => b.sum.due.compareTo(a.sum.due));
+    rows.sort((a, b) {
+      final c = b.sum.due.compareTo(a.sum.due);
+      return c != 0 ? c : a.name.compareTo(b.name);
+    });
     return rows;
   }
 
@@ -73,37 +77,27 @@ class _PrintShopScreenState extends State<PrintShopScreen> {
   }
 
   Future<void> _pickTeacherToPay(BuildContext context, int shopId, List<_TeacherAccount> accounts) async {
-    final owing = accounts.where((a) => a.sum.due > 0).toList();
-    if (owing.isEmpty) {
-      showMessage(context, 'كل المدرسين محاسبين مع المطبعة دي');
+    if (accounts.isEmpty) {
+      showMessage(context, 'لسه مفيش مدرسين ليهم أوردرات في المطبعة دي');
       return;
     }
-    final picked = await showModalBottomSheet<int>(
-      context: context,
-      isScrollControlled: true,
-      builder: (c) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const Padding(
-              padding: EdgeInsets.only(bottom: 10),
-              child: Text('سداد للمطبعة عن مين؟', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-            ),
-            for (final a in owing)
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                leading: InitialAvatar(a.name, size: 40),
-                title: Text(a.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text('${a.subjects.length} ${a.subjects.length == 1 ? 'مادة' : 'مواد'} · التكلفة ${Money.format(a.sum.cost)} ج.م'),
-                trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Text('${Money.format(a.sum.due)} ج.م', style: const TextStyle(color: AppColors.red, fontWeight: FontWeight.w700)),
-                  const Text('الباقي', style: TextStyle(fontSize: 10.5, color: AppColors.muted)),
-                ]),
-                onTap: () => Navigator.pop(c, a.id),
-              ),
-          ]),
+    final owing = accounts.where((a) => a.sum.due > 0).length;
+    final entries = <PickerEntry>[
+      for (final a in accounts)
+        PickerEntry(
+          id: a.id,
+          name: a.name,
+          subtitle: '${a.subjects.length} ${a.subjects.length == 1 ? 'مادة' : 'مواد'} · ${a.subjects.map((s) => s.title).join('، ')}',
+          search: a.subjects.map((s) => '${s.name} ${s.title}').join(' '),
+          due: a.sum.due,
         ),
-      ),
+    ];
+    final picked = await showPickerSheet(
+      context,
+      title: 'سداد للمطبعة عن مين؟ (${accounts.length} مدرس · $owing عليهم باقي)',
+      entries: entries,
+      hint: 'دور باسم المدرس أو المادة',
+      emptyText: 'مفيش مدرس بالاسم ده',
     );
     if (picked == null || !context.mounted) return;
     final a = accounts.firstWhere((x) => x.id == picked);
@@ -540,10 +534,15 @@ class _PayTeacherShopSheetState extends State<_PayTeacherShopSheet> {
   Widget build(BuildContext context) {
     final store = context.read<AppStore>();
     final value = Money.parse(_amount.text) ?? 0;
-    final after = widget.due - value;
+    final payable = widget.due > 0 ? widget.due : 0;
+    final after = payable - value;
     String hint;
     if (value <= 0) {
-      hint = widget.due > 0 ? 'الباقي على ${widget.teacherName}: ${Money.format(widget.due)} ج.م' : 'الحساب خالص';
+      hint = widget.due > 0
+          ? 'الباقي على ${widget.teacherName}: ${Money.format(widget.due)} ج.م'
+          : widget.due < 0
+              ? 'دافع للمطبعة زيادة ${Money.format(-widget.due)} ج.م'
+              : 'الحساب خالص';
     } else if (after == 0) {
       hint = 'كده حساب ${widget.teacherName} مع المطبعة هيبقى صفر.';
     } else if (after < 0) {
@@ -575,7 +574,7 @@ class _PayTeacherShopSheetState extends State<_PayTeacherShopSheet> {
           const SizedBox(width: 8),
           _Mini('اتدفع', Money.format(widget.paid)),
           const SizedBox(width: 8),
-          _Mini('الباقي', Money.format(widget.due)),
+          _Mini(widget.due < 0 ? 'دفعت زيادة' : 'الباقي', Money.format(widget.due.abs())),
         ]),
         const SizedBox(height: 12),
         Text('المبلغ بيتوزع على مواد ${widget.teacherName} في المطبعة دي من الأقدم للأحدث.',
@@ -589,18 +588,18 @@ class _PayTeacherShopSheetState extends State<_PayTeacherShopSheet> {
           decoration: InputDecoration(labelText: 'المبلغ', suffixText: 'ج.م', errorText: _error),
         ),
         const SizedBox(height: 8),
-        if (widget.due > 0)
+        if (payable > 0)
           Row(children: [
             Expanded(
               child: OutlinedButton(
-                onPressed: () => _amount.text = Money.format(widget.due).replaceAll(',', ''),
-                child: Text('كل الباقي (${Money.format(widget.due)})'),
+                onPressed: () => _amount.text = Money.format(payable).replaceAll(',', ''),
+                child: Text('كل الباقي (${Money.format(payable)})'),
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: OutlinedButton(
-                onPressed: () => _amount.text = Money.format((widget.due / 2).round()).replaceAll(',', ''),
+                onPressed: () => _amount.text = Money.format((payable / 2).round()).replaceAll(',', ''),
                 child: const Text('نص الباقي'),
               ),
             ),

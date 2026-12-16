@@ -183,3 +183,18 @@ Map<int, int> allocatePayment(int amount, List<({int subjectId, int due})> dues)
   }
   return out;
 }
+
+/// Spreads a full payment amount over [dues] oldest first. Any extra (more
+/// than what is due, or nothing due at all) goes on the last subject so the
+/// parts always add up to [amount].
+Map<int, int> spreadPayment(int amount, List<({int subjectId, int due})> dues) {
+  if (amount <= 0 || dues.isEmpty) return {};
+  final out = allocatePayment(amount, dues);
+  if (out.isEmpty) return {dues.last.subjectId: amount};
+  final allocated = out.values.fold(0, (a, b) => a + b);
+  if (allocated < amount) {
+    final lastKey = out.keys.last;
+    out[lastKey] = out[lastKey]! + amount - allocated;
+  }
+  return out;
+}
