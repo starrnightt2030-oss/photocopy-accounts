@@ -34,7 +34,9 @@ class PhotocopyApp extends StatelessWidget {
 /// Shows the lock screen at start and after the app was in the background
 /// for more than a minute (if auto-lock is on).
 class LockGate extends StatefulWidget {
-  const LockGate({super.key});
+  /// Clock used for the auto-lock check; replaceable in tests.
+  final DateTime Function() now;
+  const LockGate({super.key, this.now = DateTime.now});
 
   @override
   State<LockGate> createState() => _LockGateState();
@@ -62,14 +64,21 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final settings = context.read<AppSettings>();
     if (state == AppLifecycleState.paused) {
-      _pausedAt = AuthService.promptActive ? null : DateTime.now();
+      // A pause caused by the fingerprint prompt itself is not the user
+      // leaving the app.
+      if (!AuthService.promptActive) _pausedAt = widget.now();
       context.read<BackupService>().flush();
     } else if (state == AppLifecycleState.resumed) {
-      final away = _pausedAt == null ? Duration.zero : DateTime.now().difference(_pausedAt!);
+      final pausedAt = _pausedAt;
+      // Always forget the old pause time. If it stayed around, the resumed
+      // event fired when the fingerprint prompt closes would look like a long
+      // absence and lock the app (and reopen the prompt) again and again.
+      _pausedAt = null;
+      final away = pausedAt == null ? Duration.zero : widget.now().difference(pausedAt);
       if (settings.autoLock && away > const Duration(minutes: 1) && _hasPin == true) {
         setState(() => _locked = true);
       }
-      context.read<AppStore>().checkAlerts(now: DateTime.now(), overdueDays: settings.overdueDays, shopLateDays: settings.shopLateDays);
+      context.read<AppStore>().checkAlerts(now: widget.now(), overdueDays: settings.overdueDays, shopLateDays: settings.shopLateDays);
     }
   }
 
